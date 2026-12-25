@@ -91,11 +91,17 @@ bool          hopperEnabled      = false;
 unsigned long hopperCycleStartMs = 0;
 unsigned long hopperManualUntil  = 0;  // für `hopper test <ms>` (Manual)
 
+// Verriegelung Trommel ↔ Hülsen-Schieber
+uint8_t       sliderAngle      = 255;  // zuletzt befohlener Winkel (255 = noch keiner)
+unsigned long sliderMovedMs    = 0;    // wann der Schieber dorthin losgefahren ist
+long          drumPendingSteps = 0;    // != 0: Drehung wartet auf den Schieber
+
 // =====================================================
 // Hardware-Helpers
 // =====================================================
 
 static void allMotorsOff() {
+    drumPendingSteps = 0;   // auch eine noch wartende Drehung verwerfen
     digitalWrite(PIN_STEPPER_EN, HIGH);
     digitalWrite(PIN_PRESS_IN1, LOW);
     digitalWrite(PIN_PRESS_IN2, LOW);
@@ -140,6 +146,47 @@ static void pusherDrive(const char* dir) {
         digitalWrite(PIN_PUSHER_IN4, LOW);
         analogWrite(PIN_PUSHER_ENB, 0);
     }
+}
+
+// =====================================================
+// Verriegelung Trommel ↔ Hülsen-Schieber
+// =====================================================
+// Vorne steckt der Schieber in der Trommel. Deshalb startet JEDE Drehung über
+// drumMove() und jede Servo-Fahrt über sliderMove() — nie direkt über
+// stepper.move() oder tubeServo.write().
+
+static void sliderMove(uint8_t angle) {
+    if (angle == sliderAngle) return;
+    sliderAngle   = angle;
+    sliderMovedMs = millis();
+    tubeServo.write(angle);
+}
+
+// Meldet eine Drehung nur an, gestartet wird sie in tickDrum().
+static void drumMove(long steps, float maxSpeed) {
+    enableStepper();
+    stepper.setMaxSpeed(maxSpeed);
+    drumPendingSteps = steps;
+    if (steps == 0) stepper.move(0);   // nichts drehen, laufende Drehung anhalten
+}
+
+// Zieht den Schieber zurück und startet die wartende Drehung erst, wenn seine
+// Reisezeit um ist. Steht er schon länger auf servo_home, geht es sofort los.
+static void tickDrum() {
+    if (drumPendingSteps == 0) return;
+    sliderMove(params.servo_home);
+    if (millis() - sliderMovedMs < SERVO_MOVE_DELAY_MS) return;
+    stepper.move(drumPendingSteps);
+    drumPendingSteps = 0;
+}
+
+static bool drumBusy() { return drumPendingSteps != 0 || stepper.isRunning(); }
+
+// Gegenrichtung: den Schieber nicht in die drehende Trommel fahren.
+static bool requireDrumStill() {
+    if (!drumBusy()) return true;
+    Serial.println(F("err busy drum"));
+    return false;
 }
 
 // =====================================================
@@ -193,17 +240,15 @@ static void enterStep(uint8_t step) {
     switch (step) {
         // ----- Stuff steps -----
         case STEP_DRUM:
-            enableStepper();
-            stepper.setMaxSpeed(STEPPER_MAX_SPEED);
-            stepper.move(params.drum_steps_per_pos);
+            drumMove(params.drum_steps_per_pos, STEPPER_MAX_SPEED);
             break;
 
         case STEP_SERVO_LOAD:
-            tubeServo.write(params.servo_load);
+            sliderMove(params.servo_load);
             break;
 
         case STEP_SERVO_HOME:
-            tubeServo.write(params.servo_home);
+            sliderMove(params.servo_home);
             break;
 
         case STEP_KNOCK:
@@ -248,10 +293,8 @@ static void enterStep(uint8_t step) {
 
         // ----- Home steps -----
         case HOME_DRUM:
-            enableStepper();
-            stepper.setMaxSpeed(STEPPER_HOME_SPEED);
             // große Distanz in eine Richtung — wir stoppen über den Sensor
-            stepper.move((long)STEPPER_STEPS_PER_REV * 4);
+            drumMove((long)STEPPER_STEPS_PER_REV * 4, STEPPER_HOME_SPEED);
             break;
 
         case HOME_PUSH_REV:
@@ -259,7 +302,7 @@ static void enterStep(uint8_t step) {
             break;
 
         case HOME_SERVO:
-            tubeServo.write(params.servo_home);
+            sliderMove(params.servo_home);
             break;
 
         case HOME_PRESS_REV:
@@ -298,7 +341,7 @@ static void tickStep() {
 
     switch (currentStep) {
         case STEP_DRUM:
-            if (stepper.distanceToGo() == 0) advanceStep();
+            if (!drumBusy()) advanceStep();
             break;
 
         case STEP_SERVO_LOAD:
@@ -377,7 +420,9 @@ static void tickStep() {
             break;
 
         case HOME_DRUM:
-            if (digitalRead(PIN_MAGAZIN_SENSOR) == MAGAZIN_TRIGGERED_LEVEL) {
+            if (drumPendingSteps != 0) {
+                stepStartedMs = now;   // Timeout zählt erst ab Drehbeginn
+            } else if (digitalRead(PIN_MAGAZIN_SENSOR) == MAGAZIN_TRIGGERED_LEVEL) {
                 stepper.setCurrentPosition(0);
                 stepper.move(0);
                 stepper.setMaxSpeed(STEPPER_MAX_SPEED);  // zurück auf normal
@@ -465,6 +510,7 @@ static void startStep(uint8_t n) {
         Serial.print(F("err step_range:1..")); Serial.println(STUFF_STEP_MAX);
         return;
     }
+    if (n == STEP_SERVO_LOAD && !requireDrumStill()) return;
     clearError();
     currentMode = MODE_STEP;
     enterStep(n);
@@ -651,9 +697,7 @@ static void handleCommand(String cmd) {
     if (cmd.startsWith("stepper ")) {
         if (!requireIdle()) return;
         long steps = cmd.substring(8).toInt();
-        enableStepper();
-        stepper.setMaxSpeed(STEPPER_MAX_SPEED);
-        stepper.move(steps);
+        drumMove(steps, STEPPER_MAX_SPEED);
         Serial.print(F("ok stepper ")); Serial.println(steps);
         return;
     }
@@ -672,9 +716,9 @@ static void handleCommand(String cmd) {
         return;
     }
     if (cmd.startsWith("servo ")) {
-        if (!requireIdle()) return;
+        if (!requireIdle() || !requireDrumStill()) return;
         int angle = constrain(cmd.substring(6).toInt(), 0, 180);
-        tubeServo.write(angle);
+        sliderMove(angle);
         Serial.print(F("ok servo ")); Serial.println(angle);
         return;
     }
@@ -754,7 +798,7 @@ void setup() {
     stepper.setAcceleration(STEPPER_ACCEL);
 
     tubeServo.attach(PIN_SERVO);
-    tubeServo.write(params.servo_home);
+    sliderMove(params.servo_home);
 
     allMotorsOff();
     lastCommandMs = millis();
@@ -781,7 +825,8 @@ void loop() {
         }
     }
 
-    // 2) Stepper non-blocking ticken
+    // 2) Trommel: wartende Drehung freigeben, Stepper non-blocking ticken
+    tickDrum();
     stepper.run();
 
     // 2b) Halteström sparen: Treiber im Leerlauf stromlos schalten.
@@ -789,7 +834,7 @@ void loop() {
     // Sequenz (home/stuff/step) bleibt der Treiber bestromt, damit die
     // open-loop Trommelposition erhalten bleibt. Vor jeder Bewegung wird per
     // enableStepper() wieder aktiviert.
-    if (currentMode == MODE_IDLE && stepper.distanceToGo() == 0) {
+    if (currentMode == MODE_IDLE && !drumBusy()) {
         digitalWrite(PIN_STEPPER_EN, HIGH);   // EN HIGH = Treiber/Strom aus
     }
 

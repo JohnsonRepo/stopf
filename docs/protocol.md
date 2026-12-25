@@ -35,7 +35,7 @@ Ein Befehl pro Zeile, mit `\n` (LF) terminiert. Antworten zeilenweise.
 
 | Befehl | Antwort | Beschreibung |
 |---|---|---|
-| `stepper <N>` | `ok stepper <N>` | Bewegt Schrittmotor um N Steps. Negativ = rückwärts. |
+| `stepper <N>` | `ok stepper <N>` | Bewegt Schrittmotor um N Steps. Negativ = rückwärts. Zieht vorher den Hülsen-Schieber zurück. |
 
 Beispiele:
 
@@ -70,7 +70,10 @@ Wichtige Positionen (Defaults aus `params.cpp`, ändern mit `set <key> <winkel>`
 - `servo 85` → Hülse aufs Stopfrohr geschoben (`servo_load`)
 
 > Die Trommel darf nur drehen, wenn der Schieber auf `servo_home` steht —
-> sonst steckt er noch in ihr.
+> sonst steckt er noch in ihr. Ab Firmware v0.4.1 sorgt der Nano selbst dafür:
+> Vor jeder Drehung (`home`, `stuff`, `step 1`, `stepper`) fährt er den Schieber
+> zurück und wartet 500 ms (entfällt, wenn er schon hinten steht). Solange die
+> Trommel dreht, lehnt er `servo` und `step 2` mit `err busy drum` ab.
 
 ### Tabak-Dosierung (Tilt-Servo + 2 Solenoide via MOSFETs)
 
@@ -113,6 +116,7 @@ Konstante: `HOPPER_DEFAULT_MS = 1500` (Default wenn `run 0`).
 ```
 ok <verb> <args...>           # Erfolg, optional mit Echo der Argumente
 err unknown_command:<text>    # Befehl nicht erkannt (Echo zur Diagnose)
+err busy drum                 # Schieber gesperrt, solange die Trommel dreht
 err <reason>                  # Anderer Fehler (z. B. ERROR pusher_stuck — geplant)
 warn watchdog_timeout motors_off
                               # Spontane Warnung vom Nano (KEIN Antwort-Satz)

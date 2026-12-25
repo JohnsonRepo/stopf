@@ -10,7 +10,8 @@
 #define SERIAL_BAUD 115200
 #endif
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "0.4.0"   // v0.4.0: Auswurf-Schritte 9/10 (Kippe vom Stutzen zurück in
+#define FIRMWARE_VERSION "0.4.1"   // v0.4.1: Trommel dreht nur bei zurückgezogenem Hülsen-Schieber
+                                   // v0.4.0: Auswurf-Schritte 9/10 (Kippe vom Stutzen zurück in
                                    //         die Trommel drücken) + Safety-Timeout Presse-Rückfahrt
                                    // v0.3.3: Stepper im Leerlauf stromlos (Halteström/Wärme sparen)
                                    // v0.3.2: press_fwd_timeout_ms bis 15000 ms

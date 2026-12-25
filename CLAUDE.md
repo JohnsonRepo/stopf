@@ -193,7 +193,7 @@ GPIO 39 → Magazin-Sensor
 
 ### Servo-Position (einziger Servo: Hülsen-Schieber)
 - Hülsen-Servo D11: 5° (HOME, `servo_home` — Schieber zurückgezogen) / 85° (LOAD, `servo_load` — Hülse aufs Stopfrohr geschoben); Defaults, einstellbar per `set`
-- **Trommel darf nur drehen, wenn der Schieber auf HOME steht** — sonst steckt er noch in ihr
+- **Trommel darf nur drehen, wenn der Schieber auf HOME steht** — sonst steckt er noch in ihr. Ab Firmware v0.4.1 verriegelt: Drehungen nur über `drumMove()`, Servo nur über `sliderMove()`
 - Tabak-Dosierung läuft ohne Servo (siehe Tabak-Dosierung-Sektion)
 
 ---
