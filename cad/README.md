@@ -15,7 +15,7 @@ cad/
 ├── stl/                          # STL-Dateien für 3D-Druck (PETG/PLA)
 ├── scad/                         # OpenSCAD-Quellen für eigene parametrische Anpassungen (leer)
 └── fusion/                       # Python-Skripte für Autodesk Fusion (je Ordner .py + .manifest)
-    └── Huelsenschieber_Kurbel/   # Kurbel + Pleuel + Rohrklemme für den Hülsenschieber (Totpunkt in HOME)
+    └── Huelsenschieber_Kurbel/   # Langlochhebel + Rohrklemme für den Hülsenschieber (Anschlag am Gleitlager)
 ```
 
 **Fusion-Skripte:** Ordner nach `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/`
