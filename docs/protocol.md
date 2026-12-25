@@ -65,9 +65,12 @@ stepper 0        → no-op (aber Watchdog wird "gefüttert")
 |---|---|---|
 | `servo <0..180>` | `ok servo <angle>` | Fährt Servo auf Winkel (geclamped 0–180). |
 
-Wichtige Positionen (siehe `config.h`):
-- `servo 5` → Hülse fertig aufgeschoben (`SERVO_POS_HOME`)
-- `servo 85` → Hülse aufnehmen (`SERVO_POS_LOAD`)
+Wichtige Positionen (Defaults aus `params.cpp`, ändern mit `set <key> <winkel>`):
+- `servo 5` → Schieber zurückgezogen (`servo_home`)
+- `servo 85` → Hülse aufs Stopfrohr geschoben (`servo_load`)
+
+> Die Trommel darf nur drehen, wenn der Schieber auf `servo_home` steht —
+> sonst steckt er noch in ihr.
 
 ### Tabak-Dosierung (Tilt-Servo + 2 Solenoide via MOSFETs)
 
@@ -150,9 +153,9 @@ Pi → press stop
 Pi ← ok press stop
 
 # 3) Hülse aufsetzen
-Pi → servo 85
+Pi → servo 85                  (Hülse aufs Stopfrohr schieben)
 Pi ← ok servo 85
-Pi → servo 5
+Pi → servo 5                   (Schieber zurückziehen)
 Pi ← ok servo 5
 
 # 4) Stopfen, bis Initiator PushFront auslöst

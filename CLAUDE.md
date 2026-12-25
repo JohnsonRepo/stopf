@@ -192,7 +192,8 @@ GPIO 39 → Magazin-Sensor
 8. **Repeat ab Schritt 2**
 
 ### Servo-Position (einziger Servo: Hülsen-Schieber)
-- Hülsen-Servo D11: 5° (HOME — Hülse fertig aufgeschoben) / 85° (LOAD — Hülse aufnehmen)
+- Hülsen-Servo D11: 5° (HOME, `servo_home` — Schieber zurückgezogen) / 85° (LOAD, `servo_load` — Hülse aufs Stopfrohr geschoben); Defaults, einstellbar per `set`
+- **Trommel darf nur drehen, wenn der Schieber auf HOME steht** — sonst steckt er noch in ihr
 - Tabak-Dosierung läuft ohne Servo (siehe Tabak-Dosierung-Sektion)
 
 ---
