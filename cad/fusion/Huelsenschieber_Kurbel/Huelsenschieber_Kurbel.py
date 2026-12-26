@@ -1,9 +1,11 @@
 # Huelsenschieber_Kurbel.py — Hülsenschieber: Langlochhebel + Rohrklemme (MG90S)
 #
-# Rev. 5: Der Hebel klemmt direkt auf der Zahnwelle des MG90S. Bis Rev. 4 saß er
-# auf dem Doppelarm-Horn; dessen Maße waren geschätzt und die Hornschraube
-# (M2,5) passte nicht durch das 2,4-mm-Loch. Die Rohrklemme ist unverändert.
-#   Hebel        geschlitzte Klemmnabe (M3 quer), dünnes Federblatt, Langloch
+# Rev. 6: Die Zapfenschraube kommt von unten, oben hält eine Stoppmutter. Bis
+# Rev. 5 steckte sie von oben in einer normalen Mutter und löste sich nach
+# einigen Hüben: PETG unter der Hülse gibt nach, und der Hebel dreht beim
+# Vorschieben in Löserichtung. Der Hebel ist gegenüber Rev. 5 unverändert.
+#   Hebel        geschlitzte Klemmnabe (M3 quer, direkt auf der Zahnwelle),
+#                dünnes Federblatt, Langloch
 #   Rohrklemme   Gelenkzapfen oben (M3 + Messinghülse 5×1), Klemmschraube
 #                seitlich. Ihre Vorderseite stößt vorne ans Gleitlager: Dieser
 #                Anschlag bestimmt die Endlage, nicht der Servo.
@@ -28,7 +30,7 @@
 import adsk.core, adsk.fusion, traceback, math, re
 
 SKRIPT_NAME = 'Huelsenschieber_Kurbel'   # = Dateiname des Skripts
-REVISION = 5                             # bei jeder Änderung hochzählen
+REVISION = 6                             # bei jeder Änderung hochzählen
 
 # ============================== MASSE (mm) ==================================
 # [?] = Datenblatt-/Schätzwert, am eigenen Teil mit dem Messschieber prüfen.
@@ -55,15 +57,18 @@ HUB_MAX = 38.0              # dafür reicht das Langloch (Hub = Servowinkel)
 SPIEL_GLEIT = 0.2           # diametral: Rohr in der Klemme (verschiebbar)
 ZAPFEN_LOCH_D = 3.2         # M3 im Dach der Klemme
 
-# --- Gelenkzapfen: M3×10 + 2 U-Scheiben + Messinghülse 5×1 ---
+# --- Gelenkzapfen: M3 von unten, darauf Messinghülse 5×1, U-Scheibe, Stoppmutter ---
 HUELSE_D = 5.0
 HEBEL_SPIEL_Z = 0.3         # Hülse länger als der Hebel dick ist
-U_SCHEIBEN = 2              # mit nur einer sitzt die Schraube auf der Klemme auf
 U_SCHEIBE_T = 0.5
 U_SCHEIBE_D = 7.0
+STOPPMUTTER_H = 4.0         # M3 DIN 985
+SCHRAUBE_D = 3.0
 KOPF_D = 5.5                # M3 DIN 912
 KOPF_T = 3.0
-ZAPFEN_SCHRAUBE_L = 10.0
+ZAPFEN_SCHRAUBE_L = 12.0    # M3×16 geht auch, M3×10 erreicht den Kunststoffring nicht
+ZAPFEN_DACH = 1.7           # zwischen Messinghülse und Schraubenkopf
+SCHACHT_D = 6.4             # für den Schraubenkopf, von unten bis unters Dach
 
 # --- Hebel ---
 HEBEL_T = 5.0
@@ -89,11 +94,12 @@ KOPF_TASCHE = 6.0           # Breite der Tasche für den Schraubenkopf
 # --- Rohrklemme ---
 KLEMME_L = 12.0             # entlang des Rohrs
 ZAPFEN_VORNE = 4.5          # Zapfen hinter der Anschlagfläche
-KLEMMSCHRAUBE_VORNE = 6.0   # Klemmschraube hinter der Anschlagfläche
+KLEMMSCHRAUBE_VORNE = 8.0   # Klemmschraube hinter der Anschlagfläche
 KLEMME_SERVOSEITE = 6.0     # Rohrachse -> Seitenfläche beim Servo
+KLEMME_OBERHALB = 7.5       # Rohrachse -> Oberseite; nicht ändern, sonst passt der Hebel nicht
 KLEMME_UNTEN = 4.5          # Rohrachse -> Unterseite
-WAND_ROHR = 0.8             # zwischen Rohr und Muttertasche
-DACH = 1.5                  # über bzw. außen vor der Muttertasche
+WAND_SCHACHT = 0.5          # zwischen Schacht und seitlicher Muttertasche
+WAND_AUSSEN = 2.5           # außen vor der Muttertasche; dünner gibt sie unter der Mutter nach
 MUTTER_SW = 5.5             # M3 DIN 934
 MUTTER_T = 2.4
 KLEMMLOCH_D = 3.4
@@ -253,10 +259,9 @@ def geometrie():
 
     # Höhen der Klemme, von der gemessenen Oberseite nach unten
     g['z_kl_o'] = KLEMME_OBEN
-    g['mut_t'] = MUTTER_T + 0.3
-    g['z_mut_u'] = g['z_kl_o'] - DACH - g['mut_t']
-    g['z_rohr'] = g['z_mut_u'] - WAND_ROHR - ROHR_D / 2.0
+    g['z_rohr'] = g['z_kl_o'] - KLEMME_OBERHALB
     g['z_kl_u'] = g['z_rohr'] - KLEMME_UNTEN
+    g['z_dach_u'] = g['z_kl_o'] - ZAPFEN_DACH        # hier liegt der Schraubenkopf an
     g['huelse_l'] = HEBEL_T + HEBEL_SPIEL_Z
 
     # Klemme von oben: Vorderseite = Anschlag am Gleitlager
@@ -264,9 +269,9 @@ def geometrie():
     g['x_kl_0'] = LAGER_HINTEN - KLEMME_L
     g['x_ks'] = LAGER_HINTEN - KLEMMSCHRAUBE_VORNE
     g['y_kl_servo'] = g['y_rohr'] + KLEMME_SERVOSEITE
-    g['y_mut_1'] = g['y_rohr'] - ROHR_D / 2.0 - WAND_ROHR
-    g['y_mut_0'] = g['y_mut_1'] - g['mut_t']
-    g['y_kl_aussen'] = g['y_mut_0'] - DACH
+    g['y_mut_1'] = g['y_rohr'] - SCHACHT_D / 2.0 - WAND_SCHACHT
+    g['y_mut_0'] = g['y_mut_1'] - MUTTER_T - 0.3
+    g['y_kl_aussen'] = g['y_mut_0'] - WAND_AUSSEN
     g['mut_b'] = MUTTER_SW + 0.2
     g['mut_ecke'] = MUTTER_SW / math.sqrt(3.0) + 0.1
 
@@ -328,9 +333,10 @@ def geometrie():
         w.append('WARNUNG: Zahnwelle zu hoch für diesen Hebel – Maße A und B prüfen')
     if g['z_nabe_u'] < g['z_turm_o'] + 0.3:
         w.append('WARNUNG: Nabe streift den Servo – EINGRIFF kleiner wählen')
-    if (g['z_kl_o'] + g['huelse_l'] + U_SCHEIBEN * U_SCHEIBE_T - ZAPFEN_SCHRAUBE_L
-            < g['z_mut_u'] - 0.05):
-        w.append('WARNUNG: Zapfenschraube stößt aufs Rohr')
+    if g['z_dach_u'] - KOPF_T < g['z_rohr'] + ROHR_D / 2.0 + 0.2:
+        w.append('WARNUNG: Kopf der Zapfenschraube stößt aufs Rohr')
+    if ZAPFEN_SCHRAUBE_L < ZAPFEN_DACH + g['huelse_l'] + U_SCHEIBE_T + STOPPMUTTER_H:
+        w.append('WARNUNG: Zapfenschraube zu kurz für die Stoppmutter')
     if g['rohr_vorne'] - g['hub'] < LAGER_HINTEN + LAGER_L:
         w.append('WARNUNG: Rohr verlässt HINTEN das Gleitlager')
     g['warnungen'] = w
@@ -602,13 +608,14 @@ def schieber_bauen(root, g):
     kreis(sk, sk.modelToSketchSpace(P(0, yr, g['z_rohr'])), ROHR_D + SPIEL_GLEIT, 'rohr_d + spiel_gleit')
     cut_durch(c, sk, klemme)
 
-    # Gelenkzapfen: Muttertasche von hinten, Loch durchs Dach
-    sk = skizze(c, 'Mutter_Zapfen')
-    rechteck(sk, x0 - 1.0, yr - mb, xz + me, yr + mb)
-    extrude_z(c, sk, g['z_mut_u'], g['mut_t'], CUT, klemme)
+    # Gelenkzapfen: Schacht für den Schraubenkopf von unten, Loch durchs Dach.
+    # Das eingeschobene Rohr versperrt der Schraube danach den Weg nach unten.
+    sk = skizze(c, 'Schacht_Zapfen')
+    kreis(sk, P(xz, yr), SCHACHT_D)
+    extrude_z(c, sk, g['z_kl_u'] - 1.0, g['z_dach_u'] - g['z_kl_u'] + 1.0, CUT, klemme)
     sk = skizze(c, 'Loch_Zapfen')
     kreis(sk, P(xz, yr), ZAPFEN_LOCH_D, 'zapfen_loch_d')
-    extrude_z(c, sk, g['z_mut_u'] + 1.0, g['z_kl_o'] - g['z_mut_u'], CUT, klemme)
+    extrude_z(c, sk, g['z_dach_u'] - 1.0, ZAPFEN_DACH + 2.0, CUT, klemme)
 
     # Klemmschraube von außen aufs Rohr: Muttertasche von hinten, Querloch
     sk = skizze(c, 'Mutter_Klemmschraube')
@@ -618,23 +625,37 @@ def schieber_bauen(root, g):
     kreis(sk, sk.modelToSketchSpace(P(xs, 0, g['z_rohr'])), KLEMMLOCH_D)
     extrude_sym(c, sk, y_loch_1 - y_loch_0, CUT, klemme)
 
-    # Referenzen: Rohr, Messinghülse, Zapfenschraube
+    # Referenzen: Rohr, Zapfenschraube, darauf Messinghülse, Scheibe und Stoppmutter
     sk = skizze(c, 'Messingrohr', c.yZConstructionPlane)
     kreis(sk, sk.modelToSketchSpace(P(0, yr, g['z_rohr'])), ROHR_D)
     rohr = extrude_sym(c, sk, g['rohr_l'], NEU).bodies.item(0)
     rohr.name = 'Messingrohr (Referenz)'
     sk = skizze(c, 'Zapfenhuelse')
     kreis(sk, P(xz, yr), HUELSE_D)
-    extrude_z(c, sk, g['z_kl_o'], g['huelse_l'], NEU).bodies.item(0).name = 'Messinghuelse (Referenz)'
+    huelse = extrude_z(c, sk, g['z_kl_o'], g['huelse_l'], NEU).bodies.item(0)
+    huelse.name = 'Messinghuelse (Referenz)'
     z = g['z_kl_o'] + g['huelse_l']
     sk = skizze(c, 'Zapfenscheibe')
     kreis(sk, P(xz, yr), U_SCHEIBE_D)
-    t = U_SCHEIBEN * U_SCHEIBE_T
-    schraube = extrude_z(c, sk, z, t, NEU).bodies.item(0)
-    schraube.name = 'Zapfenschraube (Referenz)'
+    mutter = extrude_z(c, sk, z, U_SCHEIBE_T, NEU).bodies.item(0)
+    mutter.name = 'Stoppmutter (Referenz)'
+    z += U_SCHEIBE_T
+    r = MUTTER_SW / math.sqrt(3.0)
+    sk = skizze(c, 'Stoppmutter')
+    vieleck(sk, [(xz + r * math.cos(math.radians(60 * i)), yr + r * math.sin(math.radians(60 * i)))
+                 for i in range(6)])
+    extrude_z(c, sk, z - 0.1, STOPPMUTTER_H + 0.1, JOIN, mutter)
+    for koerper in (huelse, mutter):
+        sk = skizze(c, 'Innenloch')
+        kreis(sk, P(xz, yr), SCHRAUBE_D)
+        extrude_z(c, sk, g['z_kl_o'] - 1.0, 20.0, CUT, koerper)
     sk = skizze(c, 'Zapfenkopf')
     kreis(sk, P(xz, yr), KOPF_D)
-    extrude_z(c, sk, z + t - 0.1, KOPF_T + 0.1, JOIN, schraube)
+    schraube = extrude_z(c, sk, g['z_dach_u'] - KOPF_T, KOPF_T, NEU).bodies.item(0)
+    schraube.name = 'Zapfenschraube (Referenz)'
+    sk = skizze(c, 'Zapfenschaft')
+    kreis(sk, P(xz, yr), SCHRAUBE_D)
+    extrude_z(c, sk, g['z_dach_u'] - 0.1, ZAPFEN_SCHRAUBE_L + 0.1, JOIN, schraube)
     return occ, rohr, ox, oy, yr
 
 
@@ -675,7 +696,7 @@ def run(context):
                 b = comp.bRepBodies.item(i)
                 if b.name.startswith('Messing'):
                     material_zuweisen(app, design, b, 'Brass')
-                elif b.name.startswith('Zapfenschraube'):
+                elif b.name.startswith(('Zapfenschraube', 'Stoppmutter')):
                     material_zuweisen(app, design, b, 'Steel')
                 elif '(Referenz)' in b.name:
                     material_zuweisen(app, design, b, 'ABS Plastic')
@@ -711,12 +732,15 @@ def run(context):
         app.activeViewport.fit()
         validierungs_bericht(app, design, ui, hinweise=g['warnungen'] + hinweise + [
             'Gebaut mit A = {:g}, B = {:g}, C = {:g} mm'.format(WELLE_OBEN, KLEMME_OBEN, WELLE_D),
-            'Neu drucken: nur den Hebel, kopfüber (Klemmnabe nach oben), ohne Stützen, 4 Wände. '
-            'Die Rohrklemme aus Rev. 4 passt weiter',
+            'Neu gegenüber Rev. 5: nur die Rohrklemme. Druck: auf der Anschlagfläche stehend '
+            '(offene Muttertasche nach oben), ohne Stützen, 4 Wände. Der Hebel aus Rev. 5 passt weiter',
+            'Falls du den Hebel auch druckst: kopfüber (Klemmnabe nach oben), ohne Stützen, 4 Wände',
             'Klemmnabe: M3×10 (bis M3×16) + Mutter M3. Die Zahnwelle muss mindestens '
             '{:.1f} mm aus dem Servo schauen'.format(EINGRIFF + 0.5),
-            'Zapfen: M3×{:.0f} DIN 912, {} U-Scheiben, Messinghülse 5×1 × {:.1f} mm, Mutter M3'.format(
-                ZAPFEN_SCHRAUBE_L, U_SCHEIBEN, g['huelse_l']),
+            'Zapfen (vor dem Einschieben des Rohrs): M3×{:.0f} von unten durch den Schacht, darauf '
+            'Messinghülse 5×1 × {:.1f} mm, Hebel, U-Scheibe, Stoppmutter M3'.format(
+                ZAPFEN_SCHRAUBE_L, g['huelse_l']),
+            'Rohr: Klemmschraube M3×8 oder M3×10 + Mutter M3, von außen aufs Rohr (M3×6 ist zu kurz)',
             'Servo: servo_home {}, servo_load {}. Hebel bei servo {} festklemmen, '
             'Rohrklemme dabei am Gleitlager'.format(
                 g['servo_home'], g['servo_load'], SERVO_KONTAKT),
