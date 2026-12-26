@@ -15,12 +15,13 @@ cad/
 ├── stl/                          # STL-Dateien für 3D-Druck (PETG/PLA)
 ├── scad/                         # OpenSCAD-Quellen für eigene parametrische Anpassungen (leer)
 └── fusion/                       # Python-Skripte für Autodesk Fusion (je Ordner .py + .manifest)
-    └── Huelsenschieber_Kurbel/   # Langlochhebel + Rohrklemme für den Hülsenschieber (Anschlag am Gleitlager)
+    └── Huelsenschieber_Kurbel/   # Langlochhebel (klemmt auf dem MG90S) + Rohrklemme (Anschlag am Gleitlager)
 ```
 
 **Fusion-Skripte:** Ordner nach `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/`
 kopieren, dann *Utilities → Scripts and Add-Ins* → Skript ausführen. Jeder Lauf legt ein neues
-Dokument an. Maße stehen oben im Skript (Block `MASSE`).
+Dokument an. Maße stehen oben im Skript (Block `MASSE`). `Huelsenschieber_Kurbel` fragt beim
+Start zusätzlich drei am Aufbau gemessene Maße ab.
 
 **Hinweis:** Aktuell sind keine `.scad`-Dateien vorhanden. Der Ordner ist als Platzhalter angelegt
 (via `.gitkeep`), für künftige eigene OpenSCAD-Konstruktionen (z. B. parametrische Halter,

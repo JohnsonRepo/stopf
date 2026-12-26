@@ -1,12 +1,15 @@
-# Huelsenschieber_Kurbel.py — Hülsenschieber: Langlochhebel + Rohrklemme (SG90)
+# Huelsenschieber_Kurbel.py — Hülsenschieber: Langlochhebel + Rohrklemme (MG90S)
 #
-# Rev. 4: ersetzt Kurbelscheibe und Pleuel. Deren Pleuel stand hinten bis 69°
-# schräg zum Rohr, das hätte im Gleitlager geklemmt.
-#   Hebel        sitzt auf dem Doppelarm-Horn, dünnes Federblatt, Langloch
+# Rev. 5: Der Hebel klemmt direkt auf der Zahnwelle des MG90S. Bis Rev. 4 saß er
+# auf dem Doppelarm-Horn; dessen Maße waren geschätzt und die Hornschraube
+# (M2,5) passte nicht durch das 2,4-mm-Loch. Die Rohrklemme ist unverändert.
+#   Hebel        geschlitzte Klemmnabe (M3 quer), dünnes Federblatt, Langloch
 #   Rohrklemme   Gelenkzapfen oben (M3 + Messinghülse 5×1), Klemmschraube
 #                seitlich. Ihre Vorderseite stößt vorne ans Gleitlager: Dieser
 #                Anschlag bestimmt die Endlage, nicht der Servo.
-#   Referenzkörper (Servo, Horn, Lager, Rohr, Zapfen) werden nicht gedruckt.
+#   Referenzkörper (Servo, Lager, Rohr, Zapfen) werden nicht gedruckt.
+#
+# Beim Start fragt das Skript drei am Aufbau gemessene Maße ab (A, B, C).
 #
 # Zwei Stellungen (Namen wie in der Firmware):
 #   VORNE  = servo_load, Hülse aufgeschoben, Klemme am Lager
@@ -16,16 +19,16 @@
 # in +X, Rohrachse bei y = -SEITLICH, Z = 0 = Grundplatte. Gebaut VORNE,
 # HINTEN liegt als ausgeblendete Kopie in der Baugruppe.
 #
-# Alle Maße stehen im Block MASSE. Live im Parameter-Dialog änderbar sind nur
-# rohr_d, spiel_gleit und zapfen_loch_d. Alles andere: Wert im Block ändern und
-# Skript neu ausführen.
+# Alle übrigen Maße stehen im Block MASSE. Live im Parameter-Dialog änderbar sind
+# nur welle_d, spiel_nabe, rohr_d, spiel_gleit und zapfen_loch_d. Alles andere:
+# Wert im Block ändern und Skript neu ausführen.
 #
 # Daneben gehört die gleichnamige .manifest-Datei.
 
-import adsk.core, adsk.fusion, traceback, math
+import adsk.core, adsk.fusion, traceback, math, re
 
 SKRIPT_NAME = 'Huelsenschieber_Kurbel'   # = Dateiname des Skripts
-REVISION = 4                             # bei jeder Änderung hochzählen
+REVISION = 5                             # bei jeder Änderung hochzählen
 
 # ============================== MASSE (mm) ==================================
 # [?] = Datenblatt-/Schätzwert, am eigenen Teil mit dem Messschieber prüfen.
@@ -35,10 +38,13 @@ SEITLICH = 28.0             # Servowelle -> Rohrachse, quer zum Rohr
 LAGER_HINTEN = 25.0         # Servowelle -> hintere Kante Gleitlager, entlang des Rohrs
 LAGER_L = 12.0              # Länge Gleitlager
 TROMMEL_AB_LAGER = 22.0     # hintere Lagerkante -> Trommelrand
-ROHR_Z = 40.0               # Rohrachse über der Grundplatte
-HORN_OBEN = 40.0            # [?] Oberseite ORIGINAL-Horn über der Grundplatte
 ROHR_D = 5.0                # Außen-Ø Messingrohr (muss ins Gleitlager passen)
 LAGER_D = 13.0              # [?] Außen-Ø Lagerbund (nur Kollisionsprüfung)
+
+# --- Wird beim Start abgefragt (hier stehen nur die Vorgaben) ---
+WELLE_OBEN = None           # A: Oberseite Zahnwelle über der Grundplatte
+KLEMME_OBEN = 47.5          # B: Oberseite Rohrklemme über der Grundplatte
+WELLE_D = 4.8               # C: Zahnwelle über die Zähne, je nach Hersteller 4,6-4,9
 
 # --- Hub ---
 TIEFE_VORNE = 30.0          # so weit steht die Rohrspitze VORNE in der Trommel
@@ -49,9 +55,10 @@ HUB_MAX = 38.0              # dafür reicht das Langloch (Hub = Servowinkel)
 SPIEL_GLEIT = 0.2           # diametral: Rohr in der Klemme (verschiebbar)
 ZAPFEN_LOCH_D = 3.2         # M3 im Dach der Klemme
 
-# --- Gelenkzapfen: M3×10 + U-Scheibe + Messinghülse 5×1 ---
+# --- Gelenkzapfen: M3×10 + 2 U-Scheiben + Messinghülse 5×1 ---
 HUELSE_D = 5.0
 HEBEL_SPIEL_Z = 0.3         # Hülse länger als der Hebel dick ist
+U_SCHEIBEN = 2              # mit nur einer sitzt die Schraube auf der Klemme auf
 U_SCHEIBE_T = 0.5
 U_SCHEIBE_D = 7.0
 KOPF_D = 5.5                # M3 DIN 912
@@ -67,11 +74,17 @@ BLATT_B = 2.4               # Federblatt: dünner = weicher
 UEBERFAHRT = 3.0            # Grad, die der Servo VORNE weiterfährt
 E_MODUL = 2000.0            # N/mm², PETG (für die Kraftabschätzung)
 
-# --- Nabe ---
-NABE_WAND = 2.5             # um die Horntasche
-HORNSCHRAUBE_D = 2.4        # Durchgang Hornschraube
-SCHAFT_D = 5.5              # Zugang für Hornschraube und Schraubendreher
-UNTER_KOPF = 1.0            # Material unter dem Kopf der Hornschraube
+# --- Klemmnabe (M3×10 bis M3×16 + Mutter) ---
+NABE_SPIEL = 0.1            # diametral; Löcher drucken etwas enger, die Schraube klemmt
+EINGRIFF = 3.0              # so tief steckt die Zahnwelle in der Nabe
+NABE_B = 16.0               # quer zum Hebel
+NABE_SCHLITZ = 1.2          # geht bei zu festem Anziehen zu und stützt die Nabe ab
+NABE_SCHARNIER = 3.2        # Wand gegenüber vom Schlitz, biegt sich beim Klemmen
+NABE_SCHRAUBE_X = 5.5       # Wellenmitte -> Klemmschraube
+NABE_BODEN = 1.0            # unter der Muttertasche
+NABE_KOPF_Y = 4.0           # Wellenmitte -> Auflage Schraubenkopf
+NABE_MUTTER_Y = 3.5         # Wellenmitte -> Auflage Mutter
+KOPF_TASCHE = 6.0           # Breite der Tasche für den Schraubenkopf
 
 # --- Rohrklemme ---
 KLEMME_L = 12.0             # entlang des Rohrs
@@ -85,21 +98,16 @@ MUTTER_SW = 5.5             # M3 DIN 934
 MUTTER_T = 2.4
 KLEMMLOCH_D = 3.4
 
-# --- Doppelarm-Horn [?] ---
-HORN_L = 35.0               # Länge Spitze bis Spitze
-HORN_NABE_D = 7.5           # Breite an der Nabe
-HORN_SPITZE_D = 4.5         # Breite an den Spitzen
-HORN_T = 2.0                # Dicke der Arme
-HORN_SPIEL = 0.1            # radial, Horntasche
-
-# --- SG90 [?] (nur Referenzkörper) ---
+# --- MG90S [?] (nur Referenzkörper und Prüfung) ---
 SERVO_L = 22.8
 SERVO_B = 12.2
 SERVO_GEHAEUSE_H = 22.7
 SERVO_WELLE_ENDE = 5.9      # Wellenmitte -> nahes Gehäuseende
-SERVO_WELLE_D = 4.8
-HORN_LUFT = 1.5             # Hornunterseite -> Gehäuseoberkante
-SERVO_MOMENT = 170.0        # N·mm, ca. 1,8 kg·cm
+SERVO_TURM_D = 11.6         # runder Aufbau um die Welle
+SERVO_TURM_H = 5.0
+WELLE_FREI = 4.0            # so weit schaut die Zahnwelle aus dem Servo
+SERVO_MOMENT = 177.0        # N·mm, 1,8 kg·cm bei 4,8 V
+SERVO_KONTAKT = 75          # Servostellung (Grad), in der der Hebel festgeklemmt wird
 # ============================================================================
 
 # --- Materialien (Standardblock, in jedem Skript identisch) ------------------
@@ -165,7 +173,8 @@ def validierungs_bericht(app, design, ui, hinweise=None):
                     gr[0], gr[1], gr[2], status))
         if hinweise:
             zeilen += [''] + list(hinweise)
-        ui.messageBox('\n'.join(zeilen), 'Validierung')
+        text = re.sub(r'(?<=\d)\.(?=\d)', ',', '\n'.join(zeilen))     # Dezimalkomma
+        ui.messageBox(text, 'Validierung')
     except:
         pass
 # -----------------------------------------------------------------------------
@@ -186,6 +195,46 @@ def vmm(wert_mm):
     return adsk.core.ValueInput.createByReal(wert_mm / 10.0)
 
 
+def komma(wert):
+    return '' if wert is None else '{:g}'.format(wert).replace('.', ',')
+
+def mass_abfragen(ui, name, text, vorgabe, kleinst, groesst):
+    """Eingabefenster für ein Maß in mm, mit Komma oder Punkt. None = abgebrochen."""
+    feld = komma(vorgabe)
+    frage = text
+    while True:
+        feld, abgebrochen = ui.inputBox(frage, 'Maß ' + name, feld)
+        if abgebrochen:
+            return None
+        try:
+            wert = float(feld.lower().replace('mm', '').replace(',', '.'))
+        except ValueError:
+            wert = None
+        if wert is not None and kleinst <= wert <= groesst:
+            return wert
+        frage = '{}\nBitte eine Zahl zwischen {} und {} eingeben.'.format(
+            text, komma(kleinst), komma(groesst))
+
+
+def aufbau_abfragen(ui):
+    """Fragt A, B und C ab und trägt sie in den Block MASSE ein. False = abgebrochen."""
+    global WELLE_OBEN, KLEMME_OBEN, WELLE_D
+    a = mass_abfragen(ui, 'A', 'Oberseite der Zahnwelle über der Grundplatte, in mm:',
+                      WELLE_OBEN, 15, 60)
+    if a is None:
+        return False
+    b = mass_abfragen(ui, 'B', 'Oberseite der Rohrklemme über der Grundplatte, in mm:',
+                      KLEMME_OBEN, 30, 70)
+    if b is None:
+        return False
+    c = mass_abfragen(ui, 'C', 'Durchmesser der Zahnwelle über die Zähne, in mm:',
+                      WELLE_D, 4.3, 5.3)
+    if c is None:
+        return False
+    WELLE_OBEN, KLEMME_OBEN, WELLE_D = a, b, c
+    return True
+
+
 def geometrie():
     """Alle abgeleiteten Lagen (mm). Hängen an den MASSE-Konstanten,
     nicht live an den User-Parametern."""
@@ -202,11 +251,12 @@ def geometrie():
     g['r_min'] = SEITLICH - LANGLOCH_RESERVE
     g['r_max'] = math.hypot(s_max, SEITLICH) + LANGLOCH_RESERVE
 
-    # Höhen der Klemme
-    g['z_mut_u'] = ROHR_Z + ROHR_D / 2.0 + WAND_ROHR
+    # Höhen der Klemme, von der gemessenen Oberseite nach unten
+    g['z_kl_o'] = KLEMME_OBEN
     g['mut_t'] = MUTTER_T + 0.3
-    g['z_kl_o'] = g['z_mut_u'] + g['mut_t'] + DACH
-    g['z_kl_u'] = ROHR_Z - KLEMME_UNTEN
+    g['z_mut_u'] = g['z_kl_o'] - DACH - g['mut_t']
+    g['z_rohr'] = g['z_mut_u'] - WAND_ROHR - ROHR_D / 2.0
+    g['z_kl_u'] = g['z_rohr'] - KLEMME_UNTEN
     g['huelse_l'] = HEBEL_T + HEBEL_SPIEL_Z
 
     # Klemme von oben: Vorderseite = Anschlag am Gleitlager
@@ -220,15 +270,16 @@ def geometrie():
     g['mut_b'] = MUTTER_SW + 0.2
     g['mut_ecke'] = MUTTER_SW / math.sqrt(3.0) + 0.1
 
-    # Hebel: Arm liegt über der Klemme, Nabe reicht bis zum Horn hinunter
+    # Hebel: Arm liegt über der Klemme, Nabe reicht bis zur Zahnwelle hinunter
     g['z_arm_u'] = g['z_kl_o'] + HEBEL_SPIEL_Z / 2.0
     g['z_arm_o'] = g['z_arm_u'] + HEBEL_T
-    g['taschen_t'] = HORN_T - 0.3                    # Nabe 0,3 über Hornunterseite
-    g['z_nabe_u'] = HORN_OBEN - g['taschen_t']
-    g['z_kopf_auflage'] = HORN_OBEN + UNTER_KOPF
-    g['z_servo_o'] = HORN_OBEN - HORN_T - HORN_LUFT
-    g['nabe_b'] = HORN_NABE_D + 2.0 * NABE_WAND
-    g['nabe_r'] = HORN_L / 2.0 + NABE_WAND           # Schwenkradius der Querarme
+    g['z_nabe_u'] = WELLE_OBEN - EINGRIFF
+    g['z_turm_o'] = WELLE_OBEN - WELLE_FREI
+    g['nabe_loch'] = WELLE_D + NABE_SPIEL
+    g['x_nabe_0'] = -(NABE_SCHRAUBE_X + KOPF_TASCHE / 2.0 + 1.5)
+    g['x_nabe_1'] = g['nabe_loch'] / 2.0 + NABE_SCHARNIER
+    g['nabe_r'] = math.hypot(g['x_nabe_0'], NABE_B / 2.0)      # Schwenkradius
+    g['z_nabe_schraube'] = g['z_nabe_u'] + NABE_BODEN + g['mut_ecke']
     g['kopf_b'] = HUELSE_D + LANGLOCH_SPIEL + 2.0 * KOPF_WAND
     g['x_kopf_0'] = g['r_min'] - g['kopf_b'] / 2.0
 
@@ -239,14 +290,14 @@ def geometrie():
 
     # Federblatt: Andruck am Anschlag, wenn der Servo UEBERFAHRT weiterfährt
     r = math.hypot(g['s_vorne'], SEITLICH)
-    a0, a1 = g['nabe_b'] / 2.0, g['x_kopf_0']
+    a0, a1 = g['x_nabe_1'], g['x_kopf_0']
     ei = E_MODUL * HEBEL_T * BLATT_B ** 3 / 12.0
     kraft = r * math.radians(UEBERFAHRT) * 3.0 * ei / ((r - a0) ** 3 - (r - a1) ** 3)
     g['andruck'] = kraft * SEITLICH / r              # Anteil entlang des Rohrs
     g['moment_vorne'] = kraft * r
 
     # Reibwert, ab dem das Rohr im Lager klemmt (Querkraft + Höhenversatz)
-    h = (g['z_arm_u'] + g['z_arm_o']) / 2.0 - ROHR_Z
+    h = (g['z_arm_u'] + g['z_arm_o']) / 2.0 - g['z_rohr']
     mu = 9.0
     for i in range(101):
         s = g['s_vorne'] - g['hub'] * i / 100.0
@@ -258,6 +309,10 @@ def geometrie():
         mu = min(mu, 1.0 / summe)
     g['mu_grenze'] = mu
 
+    # Servowinkel, wenn der Hebel bei SERVO_KONTAKT am Anschlag festgeklemmt wird
+    g['servo_load'] = SERVO_KONTAKT + int(round(UEBERFAHRT))
+    g['servo_home'] = SERVO_KONTAKT - int(round(g['w_vorne'] - g['w_hinten']))
+
     w = []
     if g['hub'] > HUB_MAX:
         w.append('WARNUNG: Hub {:.0f} mm größer als HUB_MAX – Langloch zu kurz'.format(g['hub']))
@@ -265,13 +320,16 @@ def geometrie():
         w.append('WARNUNG: Rohr klemmt schon ab Reibwert {:.2f}'.format(g['mu_grenze']))
     if g['moment_vorne'] > 0.8 * SERVO_MOMENT:
         w.append('WARNUNG: Federblatt zu steif, Servo braucht vorne {:.0f} N·mm'.format(g['moment_vorne']))
-    if g['z_kl_o'] + HEBEL_SPIEL_Z / 2.0 < ROHR_Z + LAGER_D / 2.0 + 0.5:
+    if g['z_arm_u'] < g['z_rohr'] + LAGER_D / 2.0 + 0.5:
         w.append('WARNUNG: Hebel streift evtl. den Lagerbund')
     if SEITLICH - KLEMME_SERVOSEITE - g['nabe_r'] < 1.0:
         w.append('WARNUNG: Nabe streift die Rohrklemme')
-    if g['z_nabe_u'] > g['z_arm_u'] - 2.0:
-        w.append('WARNUNG: Horn sitzt zu hoch für den Hebel – HORN_OBEN prüfen')
-    if g['z_kl_o'] + g['huelse_l'] + U_SCHEIBE_T - ZAPFEN_SCHRAUBE_L < g['z_mut_u'] - 0.05:
+    if g['z_nabe_schraube'] + g['mut_ecke'] + 1.0 > g['z_arm_o']:
+        w.append('WARNUNG: Zahnwelle zu hoch für diesen Hebel – Maße A und B prüfen')
+    if g['z_nabe_u'] < g['z_turm_o'] + 0.3:
+        w.append('WARNUNG: Nabe streift den Servo – EINGRIFF kleiner wählen')
+    if (g['z_kl_o'] + g['huelse_l'] + U_SCHEIBEN * U_SCHEIBE_T - ZAPFEN_SCHRAUBE_L
+            < g['z_mut_u'] - 0.05):
         w.append('WARNUNG: Zapfenschraube stößt aufs Rohr')
     if g['rohr_vorne'] - g['hub'] < LAGER_HINTEN + LAGER_L:
         w.append('WARNUNG: Rohr verlässt HINTEN das Gleitlager')
@@ -281,6 +339,8 @@ def geometrie():
 
 def parameter_anlegen(design):
     up = design.userParameters
+    up.add('welle_d', vs('{} mm'.format(WELLE_D)), 'mm', 'Zahnwelle über die Zähne (Maß C)')
+    up.add('spiel_nabe', vs('{} mm'.format(NABE_SPIEL)), 'mm', 'Klemmnabe, diametral')
     up.add('rohr_d', vs('{} mm'.format(ROHR_D)), 'mm', 'Außen-Ø Messingrohr (gemessen)')
     up.add('spiel_gleit', vs('{} mm'.format(SPIEL_GLEIT)), 'mm',
            'Gleitpassung, diametral (Rohr in der Klemme)')
@@ -327,24 +387,6 @@ def kreis(sk, p, d, ausdruck=None):
         dim.parameter.expression = ausdruck
     return c
 
-def horn_umriss(sk, spiel):
-    """SG90-Doppelarm-Horn entlang ±Y: Nabe + 2 Spitzen + Tangenten-Trapeze.
-    Die überlappenden Profile werden immer gemeinsam verwendet."""
-    rn = HORN_NABE_D / 2.0 + spiel
-    rs = HORN_SPITZE_D / 2.0 + spiel
-    d = HORN_L / 2.0 - HORN_SPITZE_D / 2.0
-    phi = math.asin((rn - rs) / d)          # Winkel der äußeren Tangente
-    kreise = sk.sketchCurves.sketchCircles
-    linien = sk.sketchCurves.sketchLines
-    kreise.addByCenterRadius(P(0, 0), rn / 10.0)
-    for s in (1.0, -1.0):
-        kreise.addByCenterRadius(P(0, s * d), rs / 10.0)
-        ax, ay = rn * math.cos(phi), s * rn * math.sin(phi)
-        bx, by = rs * math.cos(phi), s * (d + rs * math.sin(phi))
-        ecken = [P(-ax, ay), P(ax, ay), P(bx, by), P(-bx, by)]
-        for i in range(4):
-            linien.addByTwoPoints(ecken[i], ecken[(i + 1) % 4])
-
 def extrude_z(comp, sk, z0, h, op, koerper=None):
     """Alle Profile einer XY-Skizze von Höhe z0 aus um h in +Z extrudieren (mm)."""
     feats = comp.features.extrudeFeatures
@@ -372,16 +414,6 @@ def extrude_sym(comp, sk, laenge, op, koerper=None):
 
 def cut_durch(comp, sk, koerper):
     return extrude_sym(comp, sk, 400.0, CUT, koerper)
-
-def stadion_y(sk, y0, y1, b):
-    """Wie stadion(), aber entlang Y durch x = 0."""
-    r = b / 2.0
-    linien = sk.sketchCurves.sketchLines
-    boegen = sk.sketchCurves.sketchArcs
-    linien.addByTwoPoints(P(r, y0), P(r, y1))
-    linien.addByTwoPoints(P(-r, y1), P(-r, y0))
-    boegen.addByCenterStartSweep(P(0, y1), P(r, y1), math.pi)
-    boegen.addByCenterStartSweep(P(0, y0), P(-r, y0), math.pi)
 
 def vieleck(sk, punkte):
     ecken = [P(x, y) for x, y in punkte]
@@ -458,16 +490,20 @@ def gelenk(root, occ1, occ2, flaeche, art, name, hinweise):
 
 
 def servo_bauen(root, g):
-    """SG90-Referenz: Welle am trommelfernen Gehäuseende."""
-    occ = komponente(root, 'SG90_Referenz')
+    """MG90S-Referenz: Welle am trommelfernen Gehäuseende."""
+    occ = komponente(root, 'MG90S_Referenz')
     c = occ.component
+    z_geh_o = g['z_turm_o'] - SERVO_TURM_H
     sk = skizze(c, 'Gehaeuse')
     rechteck(sk, -SERVO_WELLE_ENDE, -SERVO_B / 2.0, SERVO_L - SERVO_WELLE_ENDE, SERVO_B / 2.0)
-    servo = extrude_z(c, sk, g['z_servo_o'] - SERVO_GEHAEUSE_H, SERVO_GEHAEUSE_H, NEU).bodies.item(0)
-    servo.name = 'SG90 (Referenz)'
-    sk = skizze(c, 'Welle')
-    kreis(sk, P(0, 0), SERVO_WELLE_D)
-    extrude_z(c, sk, g['z_servo_o'] - 0.5, HORN_LUFT + 0.5, JOIN, servo)
+    servo = extrude_z(c, sk, z_geh_o - SERVO_GEHAEUSE_H, SERVO_GEHAEUSE_H, NEU).bodies.item(0)
+    servo.name = 'MG90S (Referenz)'
+    sk = skizze(c, 'Turm')
+    kreis(sk, P(0, 0), SERVO_TURM_D)
+    extrude_z(c, sk, z_geh_o - 0.5, SERVO_TURM_H + 0.5, JOIN, servo)
+    sk = skizze(c, 'Zahnwelle')
+    kreis(sk, P(0, 0), WELLE_D)
+    extrude_z(c, sk, g['z_turm_o'] - 0.5, WELLE_FREI + 0.5, JOIN, servo)
     return occ
 
 
@@ -476,30 +512,33 @@ def lager_bauen(root, g):
     occ = komponente(root, 'Gleitlager_Referenz')
     c = occ.component
     sk = skizze(c, 'Lagerbund', c.yZConstructionPlane)
-    kreis(sk, sk.modelToSketchSpace(P(0, 0, ROHR_Z)), LAGER_D)
+    kreis(sk, sk.modelToSketchSpace(P(0, 0, g['z_rohr'])), LAGER_D)
     lager = extrude_sym(c, sk, LAGER_L, NEU).bodies.item(0)
     lager.name = 'Gleitlager (Referenz)'
     sk = skizze(c, 'Lagerbohrung', c.yZConstructionPlane)
-    kreis(sk, sk.modelToSketchSpace(P(0, 0, ROHR_Z)), ROHR_D + 0.1)
+    kreis(sk, sk.modelToSketchSpace(P(0, 0, g['z_rohr'])), ROHR_D + 0.1)
     cut_durch(c, sk, lager)
     return occ
 
 
 def hebel_bauen(root, g):
-    """Hebel, lokal entlang +X, Servowelle im Ursprung."""
+    """Hebel, lokal entlang +X, Servowelle im Ursprung. Die Nabe ist nach -X
+    geschlitzt, eine M3 quer dazu klemmt sie auf die Zahnwelle. Der Kopf liegt
+    bei -Y: Das ist eingebaut die Seite weg von der Trommel."""
     occ = komponente(root, 'Hebel')
     c = occ.component
     z_u, z_o = g['z_arm_u'], g['z_arm_o']
 
     # Nabe über die volle Höhe -> druckt kopfüber ohne Stützen
+    xn, x0, yn, f = g['x_nabe_0'], g['x_nabe_1'], NABE_B / 2.0, 1.5
     sk = skizze(c, 'Nabe')
-    y = g['nabe_r'] - g['nabe_b'] / 2.0
-    stadion_y(sk, -y, y, g['nabe_b'])
+    vieleck(sk, [(xn + f, -yn), (x0 - f, -yn), (x0, f - yn), (x0, yn - f),
+                 (x0 - f, yn), (xn + f, yn), (xn, yn - f), (xn, f - yn)])
     hebel = extrude_z(c, sk, g['z_nabe_u'], z_o - g['z_nabe_u'], NEU).bodies.item(0)
     hebel.name = 'Hebel'
 
     # Federblatt mit Keilen an beiden Enden, 1 mm in Nabe und Kopf hinein
-    x0, x1 = g['nabe_b'] / 2.0, g['x_kopf_0']
+    x1 = g['x_kopf_0']
     b, k = BLATT_B / 2.0, BLATT_B / 2.0 + 2.0
     sk = skizze(c, 'Federblatt')
     vieleck(sk, [(x0 - 1, -k), (x0, -k), (x0 + 2, -b), (x1 - 0.5, -b), (x1 + 1.5, -k), (x1 + 3, -k),
@@ -513,22 +552,30 @@ def hebel_bauen(root, g):
     stadion(sk, g['r_min'], g['r_max'], 0.0, HUELSE_D + LANGLOCH_SPIEL)
     extrude_z(c, sk, z_u - 1.0, HEBEL_T + 2.0, CUT, hebel)
 
-    # Horntasche von unten, quer zum Hebel; Hornschraube von oben
-    sk = skizze(c, 'Horntasche')
-    horn_umriss(sk, HORN_SPIEL)
-    extrude_z(c, sk, g['z_nabe_u'], g['taschen_t'], CUT, hebel)
-    sk = skizze(c, 'Hornschraube')
-    kreis(sk, P(0, 0), HORNSCHRAUBE_D)
-    cut_durch(c, sk, hebel)
-    sk = skizze(c, 'Hornschraube_Zugang')
-    kreis(sk, P(0, 0), SCHAFT_D)
-    extrude_z(c, sk, g['z_kopf_auflage'], z_o - g['z_kopf_auflage'] + 1.0, CUT, hebel)
+    sk = skizze(c, 'Langloch_Bauplatte')             # Ausgleich für den Elefantenfuß
+    stadion(sk, g['r_min'], g['r_max'], 0.0, HUELSE_D + LANGLOCH_SPIEL + 0.6)
+    extrude_z(c, sk, z_o - 0.4, 1.4, CUT, hebel)
 
-    sk = skizze(c, 'Horn_Referenz')
-    horn_umriss(sk, 0.0)
-    ext = extrude_z(c, sk, HORN_OBEN - HORN_T, HORN_T, NEU)
-    for i in range(ext.bodies.count):
-        ext.bodies.item(i).name = 'Horn (Referenz)'
+    # Klemmung: Loch und Schlitz durch die ganze Nabe
+    sk = skizze(c, 'Wellenloch')
+    kreis(sk, P(0, 0), g['nabe_loch'], 'welle_d + spiel_nabe')
+    cut_durch(c, sk, hebel)
+    sk = skizze(c, 'Klemmschlitz')
+    rechteck(sk, xn - 1.0, -NABE_SCHLITZ / 2.0, 0.0, NABE_SCHLITZ / 2.0)
+    cut_durch(c, sk, hebel)
+
+    # Klemmschraube quer dazu, Taschen für Kopf und Mutter von den Seiten
+    xs, zs = -NABE_SCHRAUBE_X, g['z_nabe_schraube']
+    kb, mb, me = KOPF_TASCHE / 2.0, g['mut_b'] / 2.0, g['mut_ecke']
+    sk = skizze(c, 'Klemmschraube', c.xZConstructionPlane)
+    kreis(sk, sk.modelToSketchSpace(P(xs, 0, zs)), KLEMMLOCH_D)
+    extrude_sym(c, sk, 2.0 * NABE_B, CUT, hebel)
+    sk = skizze(c, 'Kopftasche')
+    rechteck(sk, xs - kb, -yn - 1.0, xs + kb, -NABE_KOPF_Y)
+    extrude_z(c, sk, zs - kb, KOPF_TASCHE, CUT, hebel)
+    sk = skizze(c, 'Muttertasche')
+    rechteck(sk, xs - mb, NABE_MUTTER_Y, xs + mb, yn + 1.0)
+    extrude_z(c, sk, zs - me, 2.0 * me, CUT, hebel)
     return occ, hebel
 
 
@@ -552,7 +599,7 @@ def schieber_bauen(root, g):
     klemme.name = 'Rohrklemme'
 
     sk = skizze(c, 'Rohrbohrung', c.yZConstructionPlane)
-    kreis(sk, sk.modelToSketchSpace(P(0, yr, ROHR_Z)), ROHR_D + SPIEL_GLEIT, 'rohr_d + spiel_gleit')
+    kreis(sk, sk.modelToSketchSpace(P(0, yr, g['z_rohr'])), ROHR_D + SPIEL_GLEIT, 'rohr_d + spiel_gleit')
     cut_durch(c, sk, klemme)
 
     # Gelenkzapfen: Muttertasche von hinten, Loch durchs Dach
@@ -566,14 +613,14 @@ def schieber_bauen(root, g):
     # Klemmschraube von außen aufs Rohr: Muttertasche von hinten, Querloch
     sk = skizze(c, 'Mutter_Klemmschraube')
     rechteck(sk, x0 - 1.0, g['y_mut_0'] - oy, xs + me, g['y_mut_1'] - oy)
-    extrude_z(c, sk, ROHR_Z - mb, g['mut_b'], CUT, klemme)
+    extrude_z(c, sk, g['z_rohr'] - mb, g['mut_b'], CUT, klemme)
     sk = skizze(c, 'Loch_Klemmschraube', c.xZConstructionPlane)
-    kreis(sk, sk.modelToSketchSpace(P(xs, 0, ROHR_Z)), KLEMMLOCH_D)
+    kreis(sk, sk.modelToSketchSpace(P(xs, 0, g['z_rohr'])), KLEMMLOCH_D)
     extrude_sym(c, sk, y_loch_1 - y_loch_0, CUT, klemme)
 
     # Referenzen: Rohr, Messinghülse, Zapfenschraube
     sk = skizze(c, 'Messingrohr', c.yZConstructionPlane)
-    kreis(sk, sk.modelToSketchSpace(P(0, yr, ROHR_Z)), ROHR_D)
+    kreis(sk, sk.modelToSketchSpace(P(0, yr, g['z_rohr'])), ROHR_D)
     rohr = extrude_sym(c, sk, g['rohr_l'], NEU).bodies.item(0)
     rohr.name = 'Messingrohr (Referenz)'
     sk = skizze(c, 'Zapfenhuelse')
@@ -582,11 +629,12 @@ def schieber_bauen(root, g):
     z = g['z_kl_o'] + g['huelse_l']
     sk = skizze(c, 'Zapfenscheibe')
     kreis(sk, P(xz, yr), U_SCHEIBE_D)
-    schraube = extrude_z(c, sk, z, U_SCHEIBE_T, NEU).bodies.item(0)
+    t = U_SCHEIBEN * U_SCHEIBE_T
+    schraube = extrude_z(c, sk, z, t, NEU).bodies.item(0)
     schraube.name = 'Zapfenschraube (Referenz)'
     sk = skizze(c, 'Zapfenkopf')
     kreis(sk, P(xz, yr), KOPF_D)
-    extrude_z(c, sk, z + U_SCHEIBE_T - 0.1, KOPF_T + 0.1, JOIN, schraube)
+    extrude_z(c, sk, z + t - 0.1, KOPF_T + 0.1, JOIN, schraube)
     return occ, rohr, ox, oy, yr
 
 
@@ -596,7 +644,9 @@ def run(context):
         app = adsk.core.Application.get()
         ui = app.userInterface
 
-        # 1) Neues Dokument — nie ins aktive Dokument bauen
+        # 1) Maße abfragen, dann neues Dokument — nie ins aktive Dokument bauen
+        if not aufbau_abfragen(ui):
+            return
         doc = app.documents.add(
             adsk.core.DocumentTypes.FusionDesignDocumentType)
         try:
@@ -651,30 +701,31 @@ def run(context):
         occ_servo.isGrounded = True
         occ_lager.isGrounded = True
         gelenk(root, occ_hebel, occ_servo,
-               zylinder(hebel, (0, 0, 0), (0, 0, 1), SCHAFT_D / 2.0),
+               zylinder(hebel, (0, 0, 0), (0, 0, 1), g['nabe_loch'] / 2.0),
                'dreh', 'Hebel', hinweise)
         gelenk(root, occ_schieber, occ_lager,
-               zylinder(rohr, (0, yr, ROHR_Z), (1, 0, 0), ROHR_D / 2.0),
+               zylinder(rohr, (0, yr, g['z_rohr']), (1, 0, 0), ROHR_D / 2.0),
                'schieb', 'Rohr_Gleitlager', hinweise)
 
         # 7) Bericht
         app.activeViewport.fit()
         validierungs_bericht(app, design, ui, hinweise=g['warnungen'] + hinweise + [
+            'Gebaut mit A = {:g}, B = {:g}, C = {:g} mm'.format(WELLE_OBEN, KLEMME_OBEN, WELLE_D),
+            'Neu drucken: nur den Hebel, kopfüber (Klemmnabe nach oben), ohne Stützen, 4 Wände. '
+            'Die Rohrklemme aus Rev. 4 passt weiter',
+            'Klemmnabe: M3×10 (bis M3×16) + Mutter M3. Die Zahnwelle muss mindestens '
+            '{:.1f} mm aus dem Servo schauen'.format(EINGRIFF + 0.5),
+            'Zapfen: M3×{:.0f} DIN 912, {} U-Scheiben, Messinghülse 5×1 × {:.1f} mm, Mutter M3'.format(
+                ZAPFEN_SCHRAUBE_L, U_SCHEIBEN, g['huelse_l']),
+            'Servo: servo_home {}, servo_load {}. Hebel bei servo {} festklemmen, '
+            'Rohrklemme dabei am Gleitlager'.format(
+                g['servo_home'], g['servo_load'], SERVO_KONTAKT),
             'Hub {:.0f} mm: Rohrspitze VORNE {:.0f} mm in der Trommel, HINTEN {:.0f} mm davor'.format(
                 g['hub'], TIEFE_VORNE, RESERVE_HINTEN),
-            'Hebel quer zum Rohr = 0°: VORNE {:.0f}° Richtung Trommel (+{:.0f}° Überfahrt), '
-            'HINTEN {:.0f}° davon weg'.format(g['w_vorne'], UEBERFAHRT, -g['w_hinten']),
             'Andruck am Anschlag ca. {:.1f} N (Servo {:.0f} von {:.0f} N·mm); '
             'Rohr klemmt erst ab Reibwert {:.2f}'.format(
                 g['andruck'], g['moment_vorne'], SERVO_MOMENT, g['mu_grenze']),
             'Messingrohr Ø{:.0f}: mindestens {:.0f} mm lang zuschneiden'.format(ROHR_D, g['rohr_l']),
-            'Zapfen: M3×{:.0f} DIN 912, U-Scheibe, Messinghülse 5×1 × {:.1f} mm, Mutter M3'.format(
-                ZAPFEN_SCHRAUBE_L, g['huelse_l']),
-            'Klemmschraube: M3×6 oder M3×8 + Mutter M3, von außen aufs Rohr',
-            '[?] Vor dem Druck messen: Original-Horn (HORN_*), HORN_OBEN mit aufgestecktem '
-            'Original-Horn, LAGER_D',
-            'Druck: Hebel kopfüber (Horntasche oben), Klemme auf der Anschlagfläche stehend '
-            '(Muttertaschen oben), beide ohne Stützen',
             'Nicht drucken: alles mit (Referenz). Ausgeblendete Kopien = Stellung HINTEN',
         ])
 

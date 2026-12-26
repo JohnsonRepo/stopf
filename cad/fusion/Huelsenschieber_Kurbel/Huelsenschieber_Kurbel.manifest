@@ -3,7 +3,7 @@
     "type": "script",
     "author": "Johnson",
     "description": {
-        "": "Hülsenschieber: Langlochhebel mit Federblatt aufs Servohorn und Rohrklemme für das Messingrohr; die Klemme stößt vorne ans Gleitlager und bestimmt so die Endlage"
+        "": "Hülsenschieber: Langlochhebel, der auf die Zahnwelle des MG90S geklemmt wird, und Rohrklemme für das Messingrohr. Die Rohrklemme stößt vorne ans Gleitlager und bestimmt so die Endlage. Fragt beim Start drei gemessene Maße ab"
     },
     "supportedOS": "windows|mac",
     "editEnabled": true
