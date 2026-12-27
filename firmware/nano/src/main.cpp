@@ -82,7 +82,10 @@ char          errorMsg[24]   = "";
 
 // Knock-Sub-State (innerhalb STEP_KNOCK)
 uint8_t       knockCounter      = 0;
-bool          knockPhaseOn      = false;
+// Die Magnete ziehen bewusst NACHEINANDER an: gleichzeitig brach die Versorgung
+// ein und der Pi stürzte ab.
+enum KnockPhase : uint8_t { KNOCK_SOL1, KNOCK_PAUSE1, KNOCK_SOL2, KNOCK_PAUSE2 };
+KnockPhase    knockPhase        = KNOCK_SOL1;
 unsigned long knockPhaseStartMs = 0;
 uint8_t       knockTargetCycles = 0;  // für Manual-Knock mit eigener Cycle-Zahl
 
@@ -186,6 +189,16 @@ static void advanceStep() {
     }
 }
 
+static void setKnockPhase(KnockPhase phase) {
+    knockPhase        = phase;
+    knockPhaseStartMs = millis();
+    // Erst aus-, dann einschalten → nie beide Magnete zugleich an.
+    if (phase != KNOCK_SOL1) digitalWrite(PIN_SOLENOID_1, LOW);
+    if (phase != KNOCK_SOL2) digitalWrite(PIN_SOLENOID_2, LOW);
+    if (phase == KNOCK_SOL1) digitalWrite(PIN_SOLENOID_1, HIGH);
+    if (phase == KNOCK_SOL2) digitalWrite(PIN_SOLENOID_2, HIGH);
+}
+
 static void enterStep(uint8_t step) {
     currentStep   = step;
     stepStartedMs = millis();
@@ -208,11 +221,8 @@ static void enterStep(uint8_t step) {
 
         case STEP_KNOCK:
             knockCounter      = 0;
-            knockPhaseOn      = true;
-            knockPhaseStartMs = millis();
             knockTargetCycles = (knockTargetCycles > 0) ? knockTargetCycles : params.knock_cycles;
-            digitalWrite(PIN_SOLENOID_1, HIGH);
-            digitalWrite(PIN_SOLENOID_2, HIGH);
+            setKnockPhase(KNOCK_SOL1);
             break;
 
         case STEP_PRESS_FWD:
@@ -268,29 +278,25 @@ static void enterStep(uint8_t step) {
     }
 }
 
+// Ein Schlag = Magnet 1, Pause, Magnet 2, Pause. knock_off_ms teilt sich auf
+// beide Pausen auf.
 static void tickKnock() {
-    unsigned long now = millis();
-    if (knockPhaseOn) {
-        if (now - knockPhaseStartMs >= params.knock_on_ms) {
-            digitalWrite(PIN_SOLENOID_1, LOW);
-            digitalWrite(PIN_SOLENOID_2, LOW);
-            knockPhaseOn      = false;
-            knockPhaseStartMs = now;
-        }
-    } else {
-        if (now - knockPhaseStartMs >= params.knock_off_ms) {
-            knockCounter++;
-            if (knockCounter >= knockTargetCycles) {
-                knockTargetCycles = 0;  // reset für nächstes Mal
-                advanceStep();
-                return;
-            }
-            digitalWrite(PIN_SOLENOID_1, HIGH);
-            digitalWrite(PIN_SOLENOID_2, HIGH);
-            knockPhaseOn      = true;
-            knockPhaseStartMs = now;
-        }
+    bool          magnetOn = (knockPhase == KNOCK_SOL1 || knockPhase == KNOCK_SOL2);
+    unsigned long pauseMs  = params.knock_off_ms / 2;
+    if (pauseMs < KNOCK_MIN_PAUSE_MS) pauseMs = KNOCK_MIN_PAUSE_MS;
+    if (millis() - knockPhaseStartMs < (magnetOn ? params.knock_on_ms : pauseMs)) return;
+
+    if (knockPhase != KNOCK_PAUSE2) {
+        setKnockPhase((KnockPhase)(knockPhase + 1));
+        return;
     }
+    knockCounter++;
+    if (knockCounter >= knockTargetCycles) {
+        knockTargetCycles = 0;  // reset für nächstes Mal
+        advanceStep();
+        return;
+    }
+    setKnockPhase(KNOCK_SOL1);
 }
 
 static void tickStep() {

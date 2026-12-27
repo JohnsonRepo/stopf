@@ -10,7 +10,8 @@
 #define SERIAL_BAUD 115200
 #endif
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "0.4.0"   // v0.4.0: Auswurf-Schritte 9/10 (Kippe vom Stutzen zurück in
+#define FIRMWARE_VERSION "0.4.1"   // v0.4.1: Knock-Magnete nacheinander statt gleichzeitig (Spannungseinbruch)
+                                   // v0.4.0: Auswurf-Schritte 9/10 (Kippe vom Stutzen zurück in
                                    //         die Trommel drücken) + Safety-Timeout Presse-Rückfahrt
                                    // v0.3.3: Stepper im Leerlauf stromlos (Halteström/Wärme sparen)
                                    // v0.3.2: press_fwd_timeout_ms bis 15000 ms
@@ -25,6 +26,10 @@ constexpr unsigned long WATCHDOG_TIMEOUT_MS = 5000;
 
 // Solenoid-Hardlimit: Heschen HS-0530B ist NICHT für Dauer-ON ausgelegt.
 constexpr unsigned long SOLENOID_PULSE_MAX_MS = 1000;
+
+// Mindestpause zwischen Magnet 1 und 2 beim Knock, damit der Strom des einen
+// abgeklungen ist, bevor der andere anzieht (gilt auch bei kleinem knock_off_ms).
+constexpr unsigned long KNOCK_MIN_PAUSE_MS = 20;
 
 // Manueller Hopper-Test (run-Befehl) — Background-Cycle ist davon unabhängig.
 constexpr unsigned long HOPPER_RUN_MAX_MS = 4000;
