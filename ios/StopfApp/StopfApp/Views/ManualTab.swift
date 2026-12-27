@@ -115,19 +115,28 @@ struct ManualTab: View {
                     if !editing { app.fire { try await $0.servo(Int(servoAngle)) } }
                 }
                 .disabled(!ready)
+                // Home/Laden = gespeicherte Winkel aus den Parametern (servo_home/servo_load).
                 HStack(spacing: 12) {
                     ActionButton(title: "Home", tint: .gray, disabled: !ready) {
-                        servoAngle = 5
-                        app.fire { try await $0.servo(5) }
+                        moveServo(to: "home")
                     }
                     ActionButton(title: "Laden", tint: .gray, disabled: !ready) {
-                        servoAngle = 85
-                        app.fire { try await $0.servo(85) }
+                        moveServo(to: "load")
                     }
                 }
             }
         } label: {
             Label("Servo (Hülsen-Schieber)", systemImage: "slider.horizontal.below.rectangle")
+        }
+    }
+
+    /// Fährt eine gespeicherte Position an und zieht den Slider nach.
+    private func moveServo(to position: String) {
+        app.fire { api in
+            let angle = try await api.servoAngle(for: position)
+            let resp = try await api.servo(angle)
+            if resp.ok { servoAngle = Double(angle) }
+            return resp
         }
     }
 
