@@ -32,7 +32,7 @@ struct Params {
     uint16_t servo_speed;            // Rampe in °/s, 0 = Sprung ohne Rampe (wie bis v0.4)
     uint8_t  sleeve_switch;          // 1 = Endschalter A3 prüfen (Trommel-Verriegelung), 0 = nicht verbaut
 
-    // Knock (beide Solenoide synchron)
+    // Knock (beide Solenoide nacheinander)
     uint16_t knock_on_ms;            // Pulsdauer pro Schlag
     uint16_t knock_off_ms;           // Pause zwischen Schlägen
     uint8_t  knock_cycles;           // Anzahl Schläge pro Knock-Step

@@ -10,7 +10,8 @@
 #define SERIAL_BAUD 115200
 #endif
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "0.5.0"   // v0.5.0: Hülsen-Schieber mit Zahnstange: Servo-Rampe (servo_speed),
+#define FIRMWARE_VERSION "0.5.1"   // v0.5.1: Knock-Magnete nacheinander statt gleichzeitig (Spannungseinbruch)
+                                   // v0.5.0: Hülsen-Schieber mit Zahnstange: Servo-Rampe (servo_speed),
                                    //         Endschalter A3 + Trommel-Verriegelung (sleeve_switch),
                                    //         Referenzfahrt erst Linearachsen, dann Trommel,
                                    //         EEPROM-Params v3 übernehmen die Werte aus v2
@@ -29,6 +30,10 @@ constexpr unsigned long WATCHDOG_TIMEOUT_MS = 5000;
 
 // Solenoid-Hardlimit: Heschen HS-0530B ist NICHT für Dauer-ON ausgelegt.
 constexpr unsigned long SOLENOID_PULSE_MAX_MS = 1000;
+
+// Mindestpause zwischen Magnet 1 und 2 beim Knock, damit der Strom des einen
+// abgeklungen ist, bevor der andere anzieht (gilt auch bei kleinem knock_off_ms).
+constexpr unsigned long KNOCK_MIN_PAUSE_MS = 20;
 
 // Manueller Hopper-Test (run-Befehl) — Background-Cycle ist davon unabhängig.
 constexpr unsigned long HOPPER_RUN_MAX_MS = 4000;

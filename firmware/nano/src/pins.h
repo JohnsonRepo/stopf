@@ -68,7 +68,7 @@ constexpr uint8_t PIN_INIT_PUSH_REAR  = A2;
 
 // --- Tabak-Dosierung (nur Solenoide — KEIN Tabak-Servo!) ---
 // Mechanismus aus Fraens' vollautomatischer Variante:
-//   - 2× Heschen HS-0530B Hubmagnete pulsieren synchron (Front-Knock + Top-Druck)
+//   - 2× Heschen HS-0530B Hubmagnete pulsieren nacheinander (Front-Knock + Top-Druck)
 //   - kein Servo dazwischen — die ursprünglich angedachte Tilt-Wand wurde durch
 //     die Doppel-Solenoid-Lösung ersetzt
 //   - Pro Solenoid: 1× IRLZ44N MOSFET + 1× 1N5819 Flyback-Diode

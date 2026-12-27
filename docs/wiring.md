@@ -865,7 +865,7 @@ Tabak per Schwerkraft + Impuls — kein bewegtes Element dazwischen.
                         ▼
                   Stopfrohr / Press-Kammer
 
-   Beide Solenoide pulsen SYNCHRON, 8× pro Dose (siehe Knock-Sequenz).
+   Beide Solenoide pulsen NACHEINANDER, 8× pro Dose (siehe Knock-Sequenz).
 ```
 
 ### Komponenten
@@ -936,33 +936,35 @@ Tabak per Schwerkraft + Impuls — kein bewegtes Element dazwischen.
 Trennt den Tabak-Dosier-Zweig vom Rest des 12-V-Busses — wenn ein Solenoid mal
 kurzschließt (Coil durchgeschmort), bleibt der Rest der Maschine in Betrieb.
 
-### Steuerlogik (implementiert in Firmware v0.2)
+### Steuerlogik (seit Firmware v0.4.1 / v0.5.1)
 
-Knock-Sequenz: beide Solenoide pulsen **synchron**, kein Servo.
+Knock-Sequenz: beide Solenoide pulsen **nacheinander**, kein Servo. Gleichzeitig
+brach die Versorgung ein und der Pi stürzte ab.
 
 ```cpp
 void runKnock(uint8_t cycles) {
-    if (cycles == 0) cycles = KNOCK_CYCLES_DEFAULT;
+    if (cycles == 0) cycles = knock_cycles;
     for (uint8_t i = 0; i < cycles; i++) {
+        // vereinfacht — die Firmware macht das ohne delay() in tickKnock()
         digitalWrite(PIN_SOLENOID_1, HIGH);
-        digitalWrite(PIN_SOLENOID_2, HIGH);
-        delay(KNOCK_PULSE_ON_MS);     // 80 ms
-
+        delay(knock_on_ms);           // 80 ms
         digitalWrite(PIN_SOLENOID_1, LOW);
-        digitalWrite(PIN_SOLENOID_2, LOW);
-        delay(KNOCK_PULSE_OFF_MS);    // 120 ms (Erholung)
+        delay(knock_off_ms / 2);      // 60 ms (mindestens KNOCK_MIN_PAUSE_MS = 20)
 
-        lastCommandMs = millis();      // Watchdog füttern
+        digitalWrite(PIN_SOLENOID_2, HIGH);
+        delay(knock_on_ms);
+        digitalWrite(PIN_SOLENOID_2, LOW);
+        delay(knock_off_ms / 2);
     }
 }
 ```
 
-Default-Parameter (in `config.h`):
-- `KNOCK_PULSE_ON_MS = 80`  (Solenoid an)
-- `KNOCK_PULSE_OFF_MS = 120` (Pause — Heschen sind nicht für 100 % Duty cycle ausgelegt)
-- `KNOCK_CYCLES_DEFAULT = 8` (analog zu Fraens' Default)
+Parameter (EEPROM, in der App einstellbar):
+- `knock_on_ms = 80`  (Solenoid an)
+- `knock_off_ms = 120` (Pause pro Schlag, je zur Hälfte nach Magnet 1 und Magnet 2)
+- `knock_cycles = 8` (analog zu Fraens' Default)
 
-Gesamt-Dauer: 8 × 200 ms = **1,6 Sekunden** pro Knock-Befehl — unter Watchdog-Timeout (5 s).
+Gesamt-Dauer: 8 × 280 ms = **2,2 Sekunden** pro Knock-Befehl.
 
 ### Duty-Cycle-Warnung
 
@@ -974,7 +976,7 @@ Heschen HS-0530B sind **intermittierende Solenoide** — nicht für Dauer-ON aus
 | 30–50 % | erlaubt, leicht warm |
 | > 50 % oder Dauer-ON | Coil überhitzt, Magnet versagt thermisch |
 
-→ Standard-Knock-Pattern (80 ms on / 120 ms off = **40 % Duty**, 8× in 1,6 s, dann lange Pause) ist unkritisch.
+→ Standard-Knock-Pattern (je Magnet 80 ms on / 200 ms off = **29 % Duty**, 8× in 2,2 s, dann lange Pause) ist unkritisch.
 
 > **NIE** den Solenoid „testweise" für mehrere Sekunden HIGH halten — er wird heiß
 > und kann durchbrennen. Maximaler Einzelpuls < 1 Sekunde. In der Firmware

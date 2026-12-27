@@ -95,7 +95,7 @@ Konstanten (in `config.h`):
 - `KNOCK_PULSE_ON_MS = 80`, `KNOCK_PULSE_OFF_MS = 120`, `KNOCK_CYCLES_DEFAULT = 8`
 - `SOLENOID_PULSE_MAX_MS = 1000` (max Einzelpuls — Heschen nicht für Dauer-ON)
 
-> **Kein Tabak-Servo** — Knock-Sequenz pulst nur die zwei Solenoide synchron.
+> **Kein Tabak-Servo** — Knock-Sequenz pulst nur die zwei Solenoide, und zwar nacheinander.
 > Der einzige Servo im System ist der Hülsen-Schieber (D11).
 
 ### Hülsenmagazin-Motor (kleiner 5 V DC via MOSFET)
