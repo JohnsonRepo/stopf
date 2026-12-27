@@ -16,6 +16,7 @@ enum APIError: LocalizedError {
     case http(Int)
     case transport(String)
     case decoding(String)
+    case missingParam(String)
 
     var errorDescription: String? {
         switch self {
@@ -23,6 +24,7 @@ enum APIError: LocalizedError {
         case .http(let code):  return "HTTP-Fehler \(code)."
         case .transport(let m): return "Netzwerkfehler: \(m)"
         case .decoding(let m): return "Antwort nicht lesbar: \(m)"
+        case .missingParam(let k): return "Parameter \(k) nicht lesbar (Nano verbunden?)."
         }
     }
 }
@@ -142,9 +144,13 @@ struct APIClient {
     @discardableResult func servo(_ angle: Int) async throws -> CommandResponse {
         try await command("/manual/servo", body: ["angle": angle])
     }
-    /// Kalibrierte Position aus dem EEPROM ("home" / "load") anfahren.
-    @discardableResult func servo(position: String) async throws -> CommandResponse {
-        try await command("/manual/servo", body: ["position": position])
+    /// Kalibrierter Winkel ("home" / "load"), frisch aus dem EEPROM des Nano gelesen.
+    /// Bewusst hier statt über {"position": …} im Backend: ältere Pi-Stände kennen
+    /// nur {"angle": …} und lehnen "position" mit 422 ab.
+    func servoAngle(for position: String) async throws -> Int {
+        let key = "servo_\(position)"
+        guard let angle = try await params()[key] else { throw APIError.missingParam(key) }
+        return angle
     }
     @discardableResult func solenoid(_ which: Int, action: String, ms: Int? = nil) async throws -> CommandResponse {
         try await command("/manual/solenoid/\(which)", body: ActionBody(action: action, ms: ms))

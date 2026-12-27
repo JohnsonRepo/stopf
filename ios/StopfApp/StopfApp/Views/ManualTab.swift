@@ -123,10 +123,10 @@ struct ManualTab: View {
                 // Home/Laden = kalibrierte Winkel aus den Parametern (servo_home/servo_load).
                 HStack(spacing: 12) {
                     ActionButton(title: "Home", tint: .gray, disabled: !ready) {
-                        app.fire { try await $0.servo(position: "home") }
+                        moveServo(to: "home")
                     }
                     ActionButton(title: "Laden", tint: .gray, disabled: !ready) {
-                        app.fire { try await $0.servo(position: "load") }
+                        moveServo(to: "load")
                     }
                 }
                 Text("Kalibrieren: langsam auf Home fahren, bis der Endschalter auslöst → Winkel als „Position Home“ speichern. Dann bis die Hülse ganz auf dem Rohr sitzt → „Position Laden“.")
@@ -138,6 +138,17 @@ struct ManualTab: View {
             }
         } label: {
             Label("Servo (Hülsen-Schieber)", systemImage: "slider.horizontal.below.rectangle")
+        }
+    }
+
+    /// Fährt eine kalibrierte Position an und zieht den Slider nach (ältere
+    /// Pi-Stände melden den Servo-Winkel nicht im Status).
+    private func moveServo(to position: String) {
+        app.fire { api in
+            let angle = try await api.servoAngle(for: position)
+            let resp = try await api.servo(angle)
+            if resp.ok { servoAngle = Double(angle) }
+            return resp
         }
     }
 
