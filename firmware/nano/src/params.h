@@ -29,7 +29,7 @@ struct Params {
     uint8_t  servo_home;             // 0..180°
     uint8_t  servo_load;             // 0..180°
 
-    // Knock (beide Solenoide synchron)
+    // Knock (beide Solenoide nacheinander)
     uint16_t knock_on_ms;            // Pulsdauer pro Schlag
     uint16_t knock_off_ms;           // Pause zwischen Schlägen
     uint8_t  knock_cycles;           // Anzahl Schläge pro Knock-Step
