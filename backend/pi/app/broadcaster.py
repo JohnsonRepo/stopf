@@ -13,6 +13,7 @@ from fastapi import WebSocket
 
 from .event_log import event_log
 from .nano_client import NanoClient
+from .run_trace import BUSY_STATES, run_trace, step_label
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,13 @@ class StatusBroadcaster:
             interval = self._interval if self._clients else idle_interval
             try:
                 status = await self._nano.get_status()
+                if status.state in BUSY_STATES:
+                    interval = self._interval   # im Lauf keinen Schritt verpassen
+                # Zuerst den Schritt sichern: fällt gleich der Strom aus, zählt er.
+                change = run_trace.change(status)
+                if change:
+                    await asyncio.get_running_loop().run_in_executor(
+                        None, run_trace.write, change)
                 self._note_transitions(status)
                 payload = status.model_dump()
                 if self._clients:
@@ -88,9 +96,9 @@ class StatusBroadcaster:
         # Zustandswechsel (inkl. Fehler + möglicher Reset)
         if s.state != last.state:
             if s.state == "error":
-                event_log.error(f"Fehler: {s.error or '?'} (bei Schritt {last.step})")
+                event_log.error(f"Fehler: {s.error or '?'} (bei {step_label(last.step)})")
             elif last.state in ("stuffing", "homing", "step") and s.state == "idle":
                 # Sequenz endete/abgebrochen — bei laufender Sequenz oft ein Nano-Reset
-                event_log.warn(f"Ablauf beendet/abgebrochen (war {last.state}, Schritt {last.step})")
+                event_log.warn(f"Ablauf beendet/abgebrochen (war {last.state}, {step_label(last.step)})")
             else:
                 event_log.info(f"Zustand: {last.state} → {s.state}")
