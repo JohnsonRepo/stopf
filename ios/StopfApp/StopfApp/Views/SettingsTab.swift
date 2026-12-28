@@ -210,7 +210,7 @@ struct SettingsTab: View {
                 Label("Fehlerprotokoll", systemImage: "list.bullet.rectangle")
             }
         } footer: {
-            Text("Zustandswechsel, Fehler und Verbindungsabbrüche seit dem letzten Backend-Start.")
+            Text("Zustandswechsel, Fehler und Abstürze. Bleibt nach einem Neustart des Pi erhalten.")
         }
     }
 

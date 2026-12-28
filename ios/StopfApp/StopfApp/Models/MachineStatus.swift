@@ -104,7 +104,8 @@ struct MachineStatus: Codable, Equatable {
     }
 }
 
-/// Klartext-Namen der 11 Stuff-Schritte (Index 1..11), gespiegelt zur Nano-Firmware.
+/// Klartext-Namen der 11 Stuff-Schritte (Index 1..11) und der Referenzfahrt
+/// (101..104), gespiegelt zur Nano-Firmware.
 enum StuffStep {
     static let names: [Int: String] = [
         1:  "Trommel weiterdrehen",
@@ -118,6 +119,10 @@ enum StuffStep {
         9:  "Auswurf vor (Zeit)",
         10: "Auswurf zurück (bis Sensor)",
         11: "Pause",
+        101: "Trommel suchen",
+        102: "Pusher zurück (bis Sensor)",
+        103: "Servo → Home",
+        104: "Presse zurück (Zeit)",
     ]
 
     static func name(_ n: Int) -> String {

@@ -16,6 +16,8 @@ final class StatusStream {
     private(set) var status: MachineStatus = .disconnected
     /// True sobald mindestens ein Frame über die aktuelle Verbindung kam.
     private(set) var live: Bool = false
+    /// Abrisse mitten im Lauf, neueste zuerst (übersteht App-Neustarts).
+    private(set) var runDrops: [RunDrop] = RunDrop.load()
 
     private var task: URLSessionWebSocketTask?
     private var session: URLSession?
@@ -23,6 +25,21 @@ final class StatusStream {
     private var reconnectAttempt = 0
     private var running = false
     private var receiveLoop: Task<Void, Never>?
+    private var watchdog: Task<Void, Never>?
+    private var lastFrameAt = Date.now
+
+    /// Der Pi sendet ~5×/s, beim Neuverbinden des Nano auch mal ~5 s lang nichts.
+    /// Bleibt es länger still, ist er weg: bei Stromausfall meldet er sich nicht ab,
+    /// und URLSession bemerkt das von selbst erst sehr spät.
+    private static let silenceLimit: TimeInterval = 8
+
+    /// Letzter Status eines laufenden Ablaufs; nil im Leerlauf.
+    private var lastRun: RunDrop?
+    /// Gerade gemerkter Abriss, bis der nächste Status zeigt, ob der Lauf weiterging.
+    private var openDrop: RunDrop?
+    private var foreground = true
+    /// Nur Abrisse zählen, die nicht vom Sperren/Wechseln der App kommen.
+    private var trackable = false
 
     /// Startet (oder wechselt) den Stream auf die gegebene Basis-URL (http://host:port).
     func start(baseURL: URL) {
@@ -40,11 +57,27 @@ final class StatusStream {
         running = false
         receiveLoop?.cancel()
         receiveLoop = nil
+        watchdog?.cancel()
+        watchdog = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         session?.invalidateAndCancel()
         session = nil
         live = false
+        lastRun = nil
+        openDrop = nil
+    }
+
+    /// Im Hintergrund trennt iOS die Verbindung selbst — das ist kein Absturz.
+    func setForeground(_ active: Bool) {
+        foreground = active
+        if !active { trackable = false }
+    }
+
+    func clearRunDrops() {
+        runDrops = []
+        openDrop = nil
+        RunDrop.save(runDrops)
     }
 
     // MARK: - Internal
@@ -60,6 +93,21 @@ final class StatusStream {
         task.resume()
         live = false
         startReceiveLoop()
+        startWatchdog()
+    }
+
+    private func startWatchdog() {
+        watchdog?.cancel()
+        watchdog = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                if self.live, Date.now.timeIntervalSince(self.lastFrameAt) > Self.silenceLimit {
+                    self.scheduleReconnect()
+                    return
+                }
+            }
+        }
     }
 
     private func startReceiveLoop() {
@@ -71,8 +119,8 @@ final class StatusStream {
                     let message = try await task.receive()
                     self.handle(message)
                 } catch {
-                    // Verbindung weg → Backoff + reconnect
-                    self.scheduleReconnect()
+                    // Verbindung weg → Backoff + reconnect (außer sie ist schon ersetzt)
+                    if self.task === task { self.scheduleReconnect() }
                     break
                 }
             }
@@ -100,10 +148,40 @@ final class StatusStream {
         status = s
         live = true
         reconnectAttempt = 0
+        lastFrameAt = .now
+        trackRun(s)
+    }
+
+    // MARK: - Abriss mitten im Lauf
+
+    private func trackRun(_ s: MachineStatus) {
+        trackable = foreground
+        // Lauf geht nach dem Neuverbinden weiter → war nur ein WLAN-Aussetzer.
+        if let drop = openDrop {
+            openDrop = nil
+            if s.state.isBusy {
+                runDrops.removeAll { $0 == drop }
+                RunDrop.save(runDrops)
+            }
+        }
+        if s.state.isBusy {
+            lastRun = RunDrop(date: .now, state: s.state, step: s.step)
+        } else if s.connected, !(s.error ?? "").hasPrefix("bad_status:") {
+            lastRun = nil   // regulär beendet; ein weggebrochener Nano zählt noch zum Lauf
+        }
+    }
+
+    private func noteDrop() {
+        guard live, trackable, let run = lastRun else { return }
+        lastRun = nil
+        openDrop = run
+        runDrops = Array(([run] + runDrops).prefix(RunDrop.maxCount))
+        RunDrop.save(runDrops)
     }
 
     private func scheduleReconnect() {
         guard running else { return }
+        noteDrop()
         live = false
         task = nil
         session?.invalidateAndCancel()

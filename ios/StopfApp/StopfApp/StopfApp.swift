@@ -8,6 +8,7 @@ import SwiftUI
 @main
 struct StopfApp: App {
     @State private var appState = AppState()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +17,9 @@ struct StopfApp: App {
                 .onAppear {
                     appState.connect()
                     appState.discovery.start()
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    appState.statusStream.setForeground(phase != .background)
                 }
         }
     }

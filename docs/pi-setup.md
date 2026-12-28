@@ -126,12 +126,20 @@ curl http://localhost:8000/status      # geparster Maschinenstatus
 | Aktion | Befehl |
 |---|---|
 | Status | `sudo systemctl status stopfmaschine` |
-| Logs live | `journalctl -u stopfmaschine -f` |
+| Logs live | `journalctl -u stopfmaschine -f` (nur seit dem letzten Start) |
+| Letzte Schritte | `tail -20 ~/.local/state/stopfmaschine/steps.jsonl` |
 | Neustart | `sudo systemctl restart stopfmaschine` |
 | Stoppen | `sudo systemctl stop stopfmaschine` |
 | Nach Code-Update | `update.sh` (SSH) **oder** App → Verbindung → System → *Backend aktualisieren* |
 
 Der Dienst startet automatisch beim Boot und nach Abstürzen (`Restart=on-failure`).
+
+**Absturz nachvollziehen:** Das Backend schreibt jeden Schrittwechsel sofort nach
+`~/.local/state/stopfmaschine/` auf die SD-Karte. Fällt der Pi mitten im Lauf aus,
+steht nach dem nächsten Start in der App unter *Verbindung* → *Fehlerprotokoll*,
+bei welchem Schritt. Der Nano wird alle 200 ms abgefragt; beim Ausfall genau im
+Schrittwechsel ist es der ebenfalls genannte nächste Schritt. Zusätzlich merkt
+sich die App selbst, wenn die Verbindung mitten im Lauf abreißt.
 
 **Update aus der App:** Tab *Verbindung* → *System* → **Backend aktualisieren** löst
 `git pull` + Abhängigkeiten + Dienst-Neustart auf dem Pi aus (nutzt intern

@@ -49,6 +49,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .broadcaster import StatusBroadcaster
 from .event_log import event_log
 from .nano_client import NanoClient
+from .run_trace import run_trace, step_label
 from .schemas import (
     CommandResponse,
     HopperRequest,
@@ -67,6 +68,8 @@ logger = logging.getLogger("uvicorn.error")
 
 SERIAL_PORT = os.environ.get("STOPF_SERIAL_PORT", "/dev/ttyACM0")
 SERIAL_BAUD = int(os.environ.get("STOPF_SERIAL_BAUD", "115200"))
+# Außerhalb des Repos, damit "git pull" es nicht anfasst.
+LOG_DIR = os.environ.get("STOPF_LOG_DIR") or os.path.expanduser("~/.local/state/stopfmaschine")
 
 nano = NanoClient(port=SERIAL_PORT, baud=SERIAL_BAUD)
 broadcaster = StatusBroadcaster(nano, interval_ms=200)
@@ -74,6 +77,10 @@ broadcaster = StatusBroadcaster(nano, interval_ms=200)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    event_log.open(os.path.join(LOG_DIR, "events.jsonl"))
+    report = run_trace.begin(os.path.join(LOG_DIR, "steps.jsonl"))
+    if report:
+        event_log.add(*report)
     await nano.connect()
     await broadcaster.start()
     event_log.info(f"Backend gestartet (v{app.version})")
@@ -81,13 +88,16 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await broadcaster.stop()
+        if run_trace.active_step is not None:
+            event_log.warn(f"Backend im Lauf beendet (bei {step_label(run_trace.active_step)})")
+        run_trace.end("Backend beendet")
         await nano.disconnect()
 
 
 app = FastAPI(
     title="Stopfmaschine API",
     description="Steuerung der Zigarettenstopfmaschine — gespiegelt zu Nano-Firmware v0.3.0",
-    version="0.3.0",
+    version="0.3.1",
     lifespan=lifespan,
 )
 
@@ -288,6 +298,7 @@ async def _power(action: str, background_tasks: BackgroundTasks) -> CommandRespo
     event_log.warn(f"System-Aktion: {action}")
     # Maschine zuerst sicher stoppen — der Nano läuft sonst nach dem Pi-Aus weiter.
     stop_reply = await nano.send("stop")
+    run_trace.end(action)   # gewolltes Ende, kein Absturz
     background_tasks.add_task(_power_action, action)
     return CommandResponse(
         sent=action,
