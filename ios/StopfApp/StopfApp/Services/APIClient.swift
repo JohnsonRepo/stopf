@@ -160,6 +160,15 @@ struct APIClient {
         try await command("/manual/knock", body: KnockBody(cycles: cycles))
     }
 
+    // MARK: - Hülsentest
+
+    @discardableResult func startTubeTest(positions: Int, feedMs: Int) async throws -> CommandResponse {
+        try await command("/test/tubes", body: ["positions": positions, "feed_ms": feedMs])
+    }
+    func tubeTest() async throws -> TubeTestResult {
+        try await request("/test/tubes", as: TubeTestResult.self)
+    }
+
     // MARK: - System (Power)
 
     @discardableResult func shutdown() async throws -> CommandResponse {

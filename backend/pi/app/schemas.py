@@ -96,6 +96,11 @@ class HopperRequest(BaseModel):
     ms: Optional[int] = Field(None, ge=1, le=4000)
 
 
+class TubeTestRequest(BaseModel):
+    positions: int = Field(..., ge=1, le=50)
+    feed_ms: int = Field(0, ge=0, le=4000)
+
+
 class KnockRequest(BaseModel):
     cycles: Optional[int] = Field(None, ge=1, le=50)
 

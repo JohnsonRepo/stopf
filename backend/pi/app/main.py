@@ -61,6 +61,7 @@ from .schemas import (
     SolenoidRequest,
     StepRequest,
     StepperRequest,
+    TubeTestRequest,
 )
 from .status_parser import parse
 
@@ -97,7 +98,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Stopfmaschine API",
     description="Steuerung der Zigarettenstopfmaschine — gespiegelt zu Nano-Firmware v0.3.0",
-    version="0.3.1",
+    version="0.3.2",
     lifespan=lifespan,
 )
 
@@ -279,6 +280,22 @@ async def m_knock(req: KnockRequest):
     if req.cycles is None:
         return await _send_cmd("knock")
     return await _send_cmd(f"knock {req.cycles}")
+
+
+# -------- Hülsentest (nur Trommel + Hülsenvorschub) --------
+
+@app.post("/test/tubes", response_model=CommandResponse, summary="Hülsentest starten")
+async def start_tube_test(req: TubeTestRequest):
+    return await _send_cmd(f"test {req.positions} {req.feed_ms}")
+
+
+@app.get("/test/tubes", summary="Messwerte des Hülsentests")
+async def tube_test_result():
+    parsed = parse(await nano.send("test"))
+    if parsed.get("sub") != "test" or "marks" not in parsed:
+        # Nano-Firmware vor v0.4.3 kennt den Test nicht (oder Nano nicht verbunden)
+        raise HTTPException(409, "Hülsentest nicht verfügbar — Nano-Firmware ab v0.4.3 nötig")
+    return {k: v for k, v in parsed.items() if not k.startswith("_") and k != "sub"}
 
 
 # -------- System (Power) --------

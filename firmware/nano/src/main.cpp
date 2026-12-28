@@ -27,6 +27,8 @@
 //   servo <0..180>           - Hülsen-Schieber-Servo
 //   solenoid 1|2 off|pulse <ms>   (Dauer-ON deaktiviert — Magnet-Schutz)
 //   hopper on|off|test <ms>  - on = Background-Cycle, test = einmaliger Run
+//   test <pos> [ms]          - Hülsentest: nur Trommel + Hülsenvorschub (Schritt 201..205)
+//   test                     - Messwerte des Hülsentests
 //   knock [<cycles>]         - läuft als Step (kann via stop abgebrochen werden)
 // =====================================================
 
@@ -51,7 +53,8 @@ enum Mode : uint8_t {
     MODE_HOMING   = 1,
     MODE_STUFFING = 2,
     MODE_STEP     = 3,
-    MODE_ERROR    = 4
+    MODE_ERROR    = 4,
+    MODE_TEST     = 5
 };
 
 // Stuff steps 1..11, Home steps 101..104
@@ -75,10 +78,20 @@ constexpr uint8_t HOME_SERVO     = 103;
 constexpr uint8_t HOME_PRESS_REV = 104;
 constexpr uint8_t HOME_DONE      = 105;
 
+// Hülsentest: nur Trommel und Hülsenvorschub, kein anderer Antrieb.
+constexpr uint8_t TEST_MEASURE   = 201;  // Abstand + Breite der Sensormarke messen
+constexpr uint8_t TEST_ADVANCE   = 202;  // Trommel eine Position weiter (wie STEP_DRUM)
+constexpr uint8_t TEST_FEED      = 203;  // Vorschub läuft, Hülse fällt nach
+constexpr uint8_t TEST_OFFSET    = 204;  // Trommel verstellen ...
+constexpr uint8_t TEST_REF       = 205;  // ... und Referenz neu suchen
+
 Mode          currentMode    = MODE_IDLE;
 uint8_t       currentStep    = 0;
 unsigned long stepStartedMs  = 0;
 char          errorMsg[24]   = "";
+
+// STEP_PRESS_REV: true, solange die Pause vor dem Umpolen läuft (Motor aus)
+bool          pressRevPausing = false;
 
 // Knock-Sub-State (innerhalb STEP_KNOCK)
 uint8_t       knockCounter      = 0;
@@ -93,6 +106,25 @@ uint8_t       knockTargetCycles = 0;  // für Manual-Knock mit eigener Cycle-Zah
 bool          hopperEnabled      = false;
 unsigned long hopperCycleStartMs = 0;
 unsigned long hopperManualUntil  = 0;  // für `hopper test <ms>` (Manual)
+
+// Hülsentest: Vorgabe + Messwerte (bleiben bis zum nächsten Test abrufbar)
+struct TubeTest {
+    uint8_t  positions;     // Vorgabe
+    uint16_t feedMs;
+    uint8_t  done;          // geschaffte Positionen
+    uint8_t  refs;          // geschaffte Referenz-Wiederholungen
+    uint16_t marks;         // Sensormarken gesehen
+    uint16_t missed;        // Marken, die hätten kommen müssen
+    uint16_t spacing;       // Schritte von Marke zu Marke
+    uint16_t width;         // Schritte, die eine Marke die Lichtschranke sperrt
+    int16_t  devMin;        // Abweichung vom Raster, in Schritten
+    int16_t  devMax;
+    long     firstMark;
+    long     lastIndex;     // laufende Nummer der letzten Marke
+    long     lastPos;
+    uint8_t  clearSteps;    // Schritte, die der Sensor schon frei ist
+};
+TubeTest test = {};
 
 // =====================================================
 // Hardware-Helpers
@@ -202,6 +234,7 @@ static void setKnockPhase(KnockPhase phase) {
 static void enterStep(uint8_t step) {
     currentStep   = step;
     stepStartedMs = millis();
+    pressRevPausing = (step == STEP_PRESS_REV);
 
     switch (step) {
         // ----- Stuff steps -----
@@ -230,7 +263,8 @@ static void enterStep(uint8_t step) {
             break;
 
         case STEP_PRESS_REV:
-            pressDrive("rev");
+            // Erst auslaufen lassen — tickStep() startet die Rückfahrt nach der Pause.
+            pressDrive("stop");
             break;
 
         case STEP_PUSH_FWD:
@@ -329,6 +363,13 @@ static void tickStep() {
 
         case STEP_PRESS_REV:
         case HOME_PRESS_REV: {
+            if (pressRevPausing) {
+                if (now - stepStartedMs < PRESS_REVERSE_PAUSE_MS) break;
+                pressRevPausing = false;
+                stepStartedMs   = now;   // press_rev_ms zählt ab Motorstart
+                pressDrive("rev");
+                break;
+            }
             unsigned long elapsed = now - stepStartedMs;
             // Sicherheits-Cap ZUERST: die zeitgesteuerte Rückfahrt darf nie länger
             // laufen als press_rev_ms + Reserve. Greift nur, wenn der normale Stopp
@@ -396,11 +437,142 @@ static void tickStep() {
     }
 }
 
+static void tickTest();
+
 static void tickStateMachine() {
     if (currentMode == MODE_IDLE || currentMode == MODE_ERROR) return;
-    tickStep();
+    if (currentMode == MODE_TEST) tickTest(); else tickStep();
     // Self-Heartbeat: solange wir arbeiten, frischen Watchdog auf.
     lastCommandMs = millis();
+}
+
+// =====================================================
+// Hülsentest
+// =====================================================
+
+static void testStopDrum() {
+    stepper.setCurrentPosition(stepper.currentPosition());   // sofort stehen, Zählung behalten
+}
+
+static void enterTest(uint8_t step) {
+    currentStep   = step;
+    stepStartedMs = millis();
+
+    switch (step) {
+        case TEST_MEASURE:
+            stepper.setMaxSpeed(STEPPER_HOME_SPEED);
+            stepper.move((long)TEST_SEEK_MAX_STEPS * 2);   // zwei Marken weit
+            break;
+        case TEST_REF:
+            stepper.setMaxSpeed(STEPPER_HOME_SPEED);
+            stepper.move(TEST_SEEK_MAX_STEPS);
+            break;
+        case TEST_ADVANCE:
+            stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+            stepper.move(params.drum_steps_per_pos);
+            break;
+        case TEST_FEED:
+            if (test.feedMs > 0) hopperManualUntil = millis() + test.feedMs;
+            break;
+        case TEST_OFFSET:
+            // Jedes Mal aus einer anderen Stellung starten.
+            stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+            stepper.move(test.width + (long)test.spacing * (test.refs + 1) / (TEST_REF_REPEATS + 2));
+            break;
+    }
+}
+
+// Wertet nach jedem Schritt die Lichtschranke aus. true = neue Marke erreicht.
+static bool testSeesMark() {
+    long pos = stepper.currentPosition();
+    if (pos == test.lastPos) return false;
+    test.lastPos = pos;
+
+    if (digitalRead(PIN_MAGAZIN_SENSOR) != MAGAZIN_TRIGGERED_LEVEL) {
+        if (test.clearSteps < TEST_DEBOUNCE_STEPS) {
+            test.clearSteps++;
+            if (test.clearSteps == TEST_DEBOUNCE_STEPS && test.marks == 1) {
+                test.width = (uint16_t)(pos - test.firstMark - TEST_DEBOUNCE_STEPS + 1);
+            }
+        }
+        return false;
+    }
+    if (test.clearSteps < TEST_DEBOUNCE_STEPS) {
+        test.clearSteps = 0;
+        return false;
+    }
+    test.clearSteps = 0;
+    test.marks++;
+
+    if (test.marks == 1) {
+        test.firstMark = pos;
+    } else if (test.marks == 2) {
+        test.spacing   = (uint16_t)(pos - test.firstMark);
+        test.lastIndex = 1;
+    } else {
+        long dist  = pos - test.firstMark;
+        long index = (dist + test.spacing / 2) / test.spacing;
+        int  dev   = (int)(dist - index * test.spacing);
+        if (dev < test.devMin) test.devMin = dev;
+        if (dev > test.devMax) test.devMax = dev;
+        if (index > test.lastIndex + 1) test.missed += (uint16_t)(index - test.lastIndex - 1);
+        test.lastIndex = index;
+    }
+    return true;
+}
+
+static void tickTest() {
+    unsigned long now  = millis();
+    bool          mark = testSeesMark();
+
+    switch (currentStep) {
+        case TEST_MEASURE:
+        case TEST_REF:
+            if (mark && currentStep == TEST_MEASURE && test.marks < 2) {
+                stepStartedMs = now;                    // erste Marke, weiter zur zweiten
+            } else if (mark) {
+                testStopDrum();
+                if (currentStep == TEST_MEASURE) { enterTest(TEST_ADVANCE); break; }
+                test.refs++;
+                if (test.refs < TEST_REF_REPEATS) { enterTest(TEST_OFFSET); break; }
+                stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+                currentMode = MODE_IDLE;                // fertig
+                currentStep = 0;
+            } else if (now - stepStartedMs > params.home_drum_timeout_ms || stepper.distanceToGo() == 0) {
+                testStopDrum();
+                stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+                setError("test_no_mark");
+            }
+            break;
+
+        case TEST_ADVANCE:
+            if (stepper.distanceToGo() == 0) enterTest(TEST_FEED);
+            break;
+
+        case TEST_FEED:
+            // Vorschubzeit + kurze Pause zum Hinschauen
+            if (now - stepStartedMs < (unsigned long)test.feedMs + params.step_delay_ms) break;
+            test.done++;
+            enterTest(test.done < test.positions ? TEST_ADVANCE : TEST_OFFSET);
+            break;
+
+        case TEST_OFFSET:
+            if (stepper.distanceToGo() == 0) enterTest(TEST_REF);
+            break;
+    }
+}
+
+static void printTest() {
+    Serial.print(F("ok test running="));  Serial.print(currentMode == MODE_TEST ? 1 : 0);
+    Serial.print(F(" positions="));       Serial.print(test.positions);
+    Serial.print(F(" done="));            Serial.print(test.done);
+    Serial.print(F(" refs="));            Serial.print(test.refs);
+    Serial.print(F(" marks="));           Serial.print(test.marks);
+    Serial.print(F(" missed="));          Serial.print(test.missed);
+    Serial.print(F(" spacing="));         Serial.print(test.spacing);
+    Serial.print(F(" width="));           Serial.print(test.width);
+    Serial.print(F(" dev_min="));         Serial.print(test.devMin);
+    Serial.print(F(" dev_max="));         Serial.println(test.devMax);
 }
 
 // =====================================================
@@ -477,6 +649,23 @@ static void startStep(uint8_t n) {
     Serial.print(F("ok step=")); Serial.println(n);
 }
 
+static void startTest(uint8_t positions, uint16_t feedMs) {
+    if (currentMode != MODE_IDLE && currentMode != MODE_ERROR) {
+        Serial.println(F("err busy"));
+        return;
+    }
+    clearError();
+    test = {};
+    test.positions = positions;
+    test.feedMs    = feedMs;
+    test.lastPos   = stepper.currentPosition();
+    currentMode    = MODE_TEST;
+    hopperEnabled  = false;
+    enableStepper();
+    enterTest(TEST_MEASURE);
+    Serial.print(F("ok test ")); Serial.println(positions);
+}
+
 static void doStop() {
     allMotorsOff();
     stepper.stop();
@@ -501,6 +690,7 @@ static const char* modeName(Mode m) {
         case MODE_HOMING:   return "homing";
         case MODE_STUFFING: return "stuffing";
         case MODE_STEP:     return "step";
+        case MODE_TEST:     return "step";   // Schritt 201..205, für App/Backend ein Einzelschritt
         case MODE_ERROR:    return "error";
     }
     return "?";
@@ -538,6 +728,7 @@ static void printHelp() {
     Serial.println(F("solenoid 1|2 off|pulse <ms>   (Dauer-ON deaktiviert)"));
     Serial.println(F("hopper on|off|test <ms>   (on = 10s/20s Cycle)"));
     Serial.println(F("knock [<cycles>]"));
+    Serial.println(F("test <pos> [ms] | test    (Huelsentest | Ergebnis)"));
     Serial.println(F("========================="));
 }
 
@@ -619,6 +810,7 @@ static void handleCommand(String cmd) {
     if (cmd == "status")  { printStatus(); return; }
     if (cmd == "stop")    { doStop(); return; }
     if (cmd == "params")  { paramsPrintAll(); return; }
+    if (cmd == "test")    { printTest(); return; }
 
     if (cmd.startsWith("get ")) {
         String k = cmd.substring(4); k.trim();
@@ -650,6 +842,20 @@ static void handleCommand(String cmd) {
     if (cmd == "stuff") { startStuff(); return; }
     if (cmd.startsWith("step ")) {
         startStep((uint8_t)cmd.substring(5).toInt());
+        return;
+    }
+
+    if (cmd.startsWith("test ")) {
+        // test <positionen> [vorschub_ms]
+        String a = cmd.substring(5); a.trim();
+        int  sp   = a.indexOf(' ');
+        long n    = (sp < 0 ? a : a.substring(0, sp)).toInt();
+        long feed = sp < 0 ? 0 : a.substring(sp + 1).toInt();
+        if (n < 1 || n > TEST_POSITIONS_MAX || feed < 0 || feed > (long)HOPPER_RUN_MAX_MS) {
+            Serial.println(F("err test_range"));
+            return;
+        }
+        startTest((uint8_t)n, (uint16_t)feed);
         return;
     }
 
@@ -758,6 +964,7 @@ void setup() {
 
     stepper.setMaxSpeed(STEPPER_MAX_SPEED);
     stepper.setAcceleration(STEPPER_ACCEL);
+    stepper.setPinsInverted(STEPPER_DIR_INVERTED, false, false);   // Richtung, Step, Enable
 
     tubeServo.attach(PIN_SERVO);
     tubeServo.write(params.servo_home);
