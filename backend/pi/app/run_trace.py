@@ -24,7 +24,7 @@ BUSY_STATES = ("stuffing", "homing", "step")
 
 _MODE_NAMES = {"stuffing": "Automatik", "homing": "Referenzfahrt", "step": "Einzelschritt"}
 
-# Gespiegelt aus der Nano-Firmware (STEP_* / HOME_* in main.cpp)
+# Gespiegelt aus der Nano-Firmware (STEP_* / HOME_* / TEST_* in main.cpp)
 _STEP_NAMES = {
     1: "Trommel weiterdrehen",
     2: "Servo auf Laden",
@@ -41,7 +41,16 @@ _STEP_NAMES = {
     102: "Pusher zurück",
     103: "Servo auf Home",
     104: "Presse zurück",
+    201: "Sensormarke messen",
+    202: "Trommel weiterdrehen",
+    203: "Hülse nachfallen lassen",
+    204: "Trommel verstellen",
+    205: "Referenz suchen",
 }
+
+
+def _mode_label(state: Optional[str], step: int) -> str:
+    return "Hülsentest" if step > 200 else _MODE_NAMES.get(state, "Ablauf")
 
 
 def step_label(step: int) -> str:
@@ -158,7 +167,7 @@ class RunTrace:
         when = time.strftime("%d.%m. %H:%M:%S", time.localtime(last.get("ts", 0)))
         head = "Backend mitten im Lauf ausgefallen" if same_boot \
             else "Pi mitten im Lauf abgestürzt oder stromlos"
-        msg = (f"{head}: {_MODE_NAMES.get(last.get('state'), 'Ablauf')}, zuletzt "
+        msg = (f"{head}: {_mode_label(last.get('state'), last.get('step', 0))}, zuletzt "
                f"{step_label(last.get('step', 0))}, begonnen {when}.")
         following = _next_step(last.get("state"), last.get("step", 0))
         if following:

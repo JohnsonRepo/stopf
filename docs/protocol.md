@@ -97,6 +97,28 @@ Konstanten (in `config.h`):
 
 Konstante: `HOPPER_DEFAULT_MS = 1500` (Default wenn `run 0`).
 
+### Hülsentest (ab Firmware v0.4.3)
+
+Dreht nur die Trommel und lässt den Hülsenvorschub laufen. Presse, Pusher, Servo und
+Magnete bleiben aus.
+
+| Befehl | Antwort | Beschreibung |
+|---|---|---|
+| `test <pos> [<ms>]` | `ok test <pos>` | Test über 1–50 Positionen, je Position `ms` Vorschub (0–4000) |
+| `test` | `ok test running=B positions=N done=N refs=N marks=N missed=N spacing=N width=N dev_min=N dev_max=N` | Messwerte, auch nach dem Test |
+
+Ablauf (`state=step`, `step=201..205`): Sensormarke messen (201) → je Position Trommel
+weiterdrehen (202) und Hülse nachfallen lassen (203) → 5× Trommel verstellen (204) und
+Referenz neu suchen (205).
+
+- `spacing`: Motorschritte von Marke zu Marke, `width`: Breite der Marke in Schritten
+- `dev_min` / `dev_max`: größte Abweichung der Marken vom Raster; ±1 ist Ablesegenauigkeit
+- `missed`: Marken, bei denen die Lichtschranke nicht ausgelöst hat
+- `test_no_mark`: Fehler, wenn keine Marke gefunden wird
+- Abbruch jederzeit mit `stop`
+
+Backend: `POST /test/tubes` (`positions`, `feed_ms`) startet, `GET /test/tubes` liest die Messwerte.
+
 ### Sicherheit
 
 | Befehl | Antwort | Beschreibung |

@@ -185,6 +185,7 @@ GPIO 39 → Magazin-Sensor
 1. **Referenzfahrt** — Trommel per Schlitzsensor auf Startposition
 2. **Tabak dosieren („Knocking")** — ~8× wiederholt: Hubmagnet #1 schlägt seitlich gegen Trog (bricht Brücken), Hubmagnet #2 drückt von oben (beide synchron) → Tabak rieselt in Stopfrohr-Position
 3. **Pressen** — Presse-Motor verdichtet Tabak; Initiator Press signalisiert Endposition
+   (danach 300 ms Pause, erst dann Rückfahrt: direktes Umpolen belastet den L298N, seit Firmware v0.4.2)
 4. **Hülse aufsetzen** — Servo schiebt Hülse aufs Stopfrohr
 5. **Stopfen** — Pusher-Motor schiebt Tabak in Hülse; Initiator Push-Front = Endposition
 6. **Pusher zurück** — bis Initiator Push-Rear auslöst

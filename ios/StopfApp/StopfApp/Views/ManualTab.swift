@@ -33,6 +33,7 @@ struct ManualTab: View {
                     knockSection
                     hopperSection
                     stepperSection
+                    TubeTestSection()
                     stepBystepSection
                 }
                 .padding()
