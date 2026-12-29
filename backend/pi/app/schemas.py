@@ -38,6 +38,7 @@ class Params(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     drum_steps_per_pos:    Optional[int] = Field(None, ge=1,   le=10000)
+    home_drum_offset:      Optional[int] = Field(None, ge=0,   le=200)    # ab Nano v0.4.5
     home_drum_timeout_ms:  Optional[int] = Field(None, ge=100, le=60000)
     servo_home:            Optional[int] = Field(None, ge=0,   le=180)
     servo_load:            Optional[int] = Field(None, ge=0,   le=180)

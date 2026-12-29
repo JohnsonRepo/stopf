@@ -119,6 +119,16 @@ Referenz neu suchen (205).
 
 Backend: `POST /test/tubes` (`positions`, `feed_ms`) startet, `GET /test/tubes` liest die Messwerte.
 
+### Referenzfahrt der Trommel (ab Firmware v0.4.5)
+
+- Dreht nur vorwärts und wertet nur die vordere Kante der Marke. Steht die Flagge beim Start
+  schon in der Lichtschranke, zählt erst die nächste Umdrehung.
+- Läuft ab der Kante sanft aus: zwei Mulden + `home_drum_offset` Schritte. Dort ist `stepper_pos=0`.
+- `set home_drum_offset <0..200>`: Feinversatz, damit eine Mulde genau unter dem Schacht steht.
+  Liegt in einem eigenen EEPROM-Block, die übrigen Parameter bleiben beim Flashen erhalten.
+- `home_drum_timeout`: Fehler, wenn in 1¼ Umdrehungen oder innerhalb von `home_drum_timeout_ms`
+  keine Kante kommt.
+
 ### Sicherheit
 
 | Befehl | Antwort | Beschreibung |

@@ -121,10 +121,13 @@ struct TubeTest {
     int16_t  devMax;
     long     firstMark;
     long     lastIndex;     // laufende Nummer der letzten Marke
-    long     lastPos;
-    uint8_t  clearSteps;    // Schritte, die der Sensor schon frei ist
 };
 TubeTest test = {};
+
+// Suche nach der Sensormarke (Referenzfahrt + Hülsentest)
+long     drumLastPos    = 0;
+uint8_t  drumClearSteps = 0;      // Schritte, die der Sensor schon frei ist
+bool     drumParking    = false;  // Kante gefunden, Trommel läuft bis zur Mulde aus
 
 // =====================================================
 // Hardware-Helpers
@@ -175,6 +178,58 @@ static void pusherDrive(const char* dir) {
         digitalWrite(PIN_PUSHER_IN4, LOW);
         analogWrite(PIN_PUSHER_ENB, 0);
     }
+}
+
+// =====================================================
+// Sensormarke der Trommel
+// =====================================================
+
+enum DrumMark : uint8_t { MARK_NONE, MARK_REACHED, MARK_LEFT };
+
+static void drumSeek() {
+    drumLastPos    = stepper.currentPosition();
+    drumClearSteps = 0;
+    drumParking    = false;
+    stepper.setMaxSpeed(STEPPER_HOME_SPEED);
+}
+
+// Eine Störspitze auf der Leitung zählt nicht: alle Abfragen müssen "gesperrt" melden.
+static bool drumSensorBlocked() {
+    for (uint8_t i = 0; i < 3; i++) {
+        if (digitalRead(PIN_MAGAZIN_SENSOR) != MAGAZIN_TRIGGERED_LEVEL) return false;
+        delayMicroseconds(20);
+    }
+    return true;
+}
+
+// Wertet nach jedem Schritt die Lichtschranke aus. MARK_REACHED kommt nur an der
+// vorderen Kante, nachdem der Sensor DRUM_CLEAR_STEPS lang frei war. Steht die
+// Trommel beim Start in der Marke, zählt also erst die nächste Umdrehung.
+static DrumMark drumMark() {
+    long pos = stepper.currentPosition();
+    if (pos == drumLastPos) return MARK_NONE;
+    drumLastPos = pos;
+
+    if (!drumSensorBlocked()) {
+        if (drumClearSteps >= DRUM_CLEAR_STEPS) return MARK_NONE;
+        drumClearSteps++;
+        return drumClearSteps == DRUM_CLEAR_STEPS ? MARK_LEFT : MARK_NONE;
+    }
+    bool fresh = drumClearSteps >= DRUM_CLEAR_STEPS;
+    drumClearSteps = 0;
+    return fresh ? MARK_REACHED : MARK_NONE;
+}
+
+// Direkt an der Kante aufrufen: läuft sanft aus und hält mit einer Mulde an der
+// eingestellten Stelle. Nur vorwärts, sonst drückt es Hülsen gegen die Platte.
+static void drumParkAtPocket() {
+    drumParking = true;
+    stepper.move(DRUM_PARK_STEPS + (long)paramsExtra.home_drum_offset);
+}
+
+static void drumHalt() {
+    stepper.setCurrentPosition(stepper.currentPosition());   // sofort stehen, Zählung behalten
+    stepper.setMaxSpeed(STEPPER_MAX_SPEED);
 }
 
 // =====================================================
@@ -293,9 +348,9 @@ static void enterStep(uint8_t step) {
         // ----- Home steps -----
         case HOME_DRUM:
             enableStepper();
-            stepper.setMaxSpeed(STEPPER_HOME_SPEED);
+            drumSeek();
             // große Distanz in eine Richtung — wir stoppen über den Sensor
-            stepper.move((long)STEPPER_STEPS_PER_REV * 4);
+            stepper.move(DRUM_SEEK_MAX_STEPS);
             break;
 
         case HOME_PUSH_REV:
@@ -424,13 +479,15 @@ static void tickStep() {
             break;
 
         case HOME_DRUM:
-            if (digitalRead(PIN_MAGAZIN_SENSOR) == MAGAZIN_TRIGGERED_LEVEL) {
+            if (drumParking) {
+                if (stepper.distanceToGo() != 0) break;
                 stepper.setCurrentPosition(0);
-                stepper.move(0);
                 stepper.setMaxSpeed(STEPPER_MAX_SPEED);  // zurück auf normal
                 advanceStep();
-            } else if (now - stepStartedMs > params.home_drum_timeout_ms) {
-                stepper.move(0);
+            } else if (drumMark() == MARK_REACHED) {
+                drumParkAtPocket();
+            } else if (now - stepStartedMs > params.home_drum_timeout_ms || stepper.distanceToGo() == 0) {
+                drumHalt();
                 setError("home_drum_timeout");
             }
             break;
@@ -450,22 +507,18 @@ static void tickStateMachine() {
 // Hülsentest
 // =====================================================
 
-static void testStopDrum() {
-    stepper.setCurrentPosition(stepper.currentPosition());   // sofort stehen, Zählung behalten
-}
-
 static void enterTest(uint8_t step) {
     currentStep   = step;
     stepStartedMs = millis();
 
     switch (step) {
         case TEST_MEASURE:
-            stepper.setMaxSpeed(STEPPER_HOME_SPEED);
-            stepper.move((long)TEST_SEEK_MAX_STEPS * 2);   // zwei Marken weit
+            drumSeek();
+            stepper.move(DRUM_SEEK_MAX_STEPS * 2);   // zwei Marken weit
             break;
         case TEST_REF:
-            stepper.setMaxSpeed(STEPPER_HOME_SPEED);
-            stepper.move(TEST_SEEK_MAX_STEPS);
+            stepper.setMaxSpeed(STEPPER_HOME_SPEED);     // Marken zählen durchgehend weiter
+            stepper.move(DRUM_SEEK_MAX_STEPS);
             break;
         case TEST_ADVANCE:
             stepper.setMaxSpeed(STEPPER_MAX_SPEED);
@@ -482,26 +535,14 @@ static void enterTest(uint8_t step) {
     }
 }
 
-// Wertet nach jedem Schritt die Lichtschranke aus. true = neue Marke erreicht.
+// Zählt und vermisst die Marken. true = neue Marke erreicht.
 static bool testSeesMark() {
-    long pos = stepper.currentPosition();
-    if (pos == test.lastPos) return false;
-    test.lastPos = pos;
-
-    if (digitalRead(PIN_MAGAZIN_SENSOR) != MAGAZIN_TRIGGERED_LEVEL) {
-        if (test.clearSteps < TEST_DEBOUNCE_STEPS) {
-            test.clearSteps++;
-            if (test.clearSteps == TEST_DEBOUNCE_STEPS && test.marks == 1) {
-                test.width = (uint16_t)(pos - test.firstMark - TEST_DEBOUNCE_STEPS + 1);
-            }
-        }
-        return false;
+    DrumMark mark = drumMark();
+    long     pos  = stepper.currentPosition();
+    if (mark == MARK_LEFT && test.marks == 1) {
+        test.width = (uint16_t)(pos - test.firstMark - DRUM_CLEAR_STEPS + 1);
     }
-    if (test.clearSteps < TEST_DEBOUNCE_STEPS) {
-        test.clearSteps = 0;
-        return false;
-    }
-    test.clearSteps = 0;
+    if (mark != MARK_REACHED) return false;
     test.marks++;
 
     if (test.marks == 1) {
@@ -528,19 +569,21 @@ static void tickTest() {
     switch (currentStep) {
         case TEST_MEASURE:
         case TEST_REF:
-            if (mark && currentStep == TEST_MEASURE && test.marks < 2) {
-                stepStartedMs = now;                    // erste Marke, weiter zur zweiten
-            } else if (mark) {
-                testStopDrum();
+            if (drumParking) {
+                if (stepper.distanceToGo() != 0) break;
+                drumParking = false;
                 if (currentStep == TEST_MEASURE) { enterTest(TEST_ADVANCE); break; }
-                test.refs++;
-                if (test.refs < TEST_REF_REPEATS) { enterTest(TEST_OFFSET); break; }
                 stepper.setMaxSpeed(STEPPER_MAX_SPEED);
                 currentMode = MODE_IDLE;                // fertig
                 currentStep = 0;
+            } else if (mark && currentStep == TEST_MEASURE) {
+                stepStartedMs = now;                    // erste Marke, weiter zur zweiten
+                if (test.marks == 2) drumParkAtPocket();
+            } else if (mark) {
+                test.refs++;
+                if (test.refs < TEST_REF_REPEATS) enterTest(TEST_OFFSET); else drumParkAtPocket();
             } else if (now - stepStartedMs > params.home_drum_timeout_ms || stepper.distanceToGo() == 0) {
-                testStopDrum();
-                stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+                drumHalt();
                 setError("test_no_mark");
             }
             break;
@@ -658,7 +701,6 @@ static void startTest(uint8_t positions, uint16_t feedMs) {
     test = {};
     test.positions = positions;
     test.feedMs    = feedMs;
-    test.lastPos   = stepper.currentPosition();
     currentMode    = MODE_TEST;
     hopperEnabled  = false;
     enableStepper();

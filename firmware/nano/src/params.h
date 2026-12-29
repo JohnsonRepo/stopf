@@ -63,6 +63,21 @@ struct Params {
 
 extern Params params;
 
+// Später dazugekommene Werte liegen in einem EIGENEN EEPROM-Block. Der Struct
+// oben bleibt unverändert: jede Änderung daran würde beim nächsten Start alle
+// eingestellten Werte auf Defaults zurücksetzen (auch beim Zurückflashen).
+constexpr int      PARAMS_EXTRA_ADDR  = 64;
+constexpr uint16_t PARAMS_EXTRA_MAGIC = 0xC5E1;
+static_assert(sizeof(Params) <= PARAMS_EXTRA_ADDR, "EEPROM-Bloecke ueberlappen");
+
+struct ParamsExtra {
+    uint16_t magic;
+    uint16_t home_drum_offset;       // Schritte, die die Trommel nach der Marke weiterdreht
+    uint8_t  crc;
+};
+
+extern ParamsExtra paramsExtra;
+
 // Beim Boot aufrufen: lädt aus EEPROM oder schreibt Defaults.
 void paramsBegin();
 
