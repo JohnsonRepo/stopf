@@ -186,11 +186,31 @@ static void pusherDrive(const char* dir) {
 
 enum DrumMark : uint8_t { MARK_NONE, MARK_REACHED, MARK_LEFT };
 
+// Tempo der Trommel: Höchstdrehzahl linear, Beschleunigung quadratisch. So ändert sich
+// die Dauer jeder Fahrt im Verhältnis (50 % = doppelt so lang), der Bremsweg bleibt gleich.
+// Von Mulde zu Mulde erreicht der Motor die Höchstdrehzahl gar nicht. Über 100 % wird nur
+// kräftiger beschleunigt, STEPPER_MAX_SPEED bleibt die Obergrenze.
+static void drumTempo(float speed, uint8_t pct) {
+    float f = pct / 100.0f;
+    stepper.setMaxSpeed(min(speed * f, STEPPER_MAX_SPEED));
+    stepper.setAcceleration(STEPPER_ACCEL * f * f);
+}
+
+// Marke suchen: höchstens so schnell wie bei 100 %, damit die Referenz genau bleibt.
+static uint8_t drumSeekPct() { return min(paramsDrum.drum_speed_pct, (uint8_t)100); }
+static void    drumTempoSeek()   { drumTempo(STEPPER_HOME_SPEED, drumSeekPct()); }
+static void    drumTempoNormal() { drumTempo(STEPPER_MAX_SPEED, paramsDrum.drum_speed_pct); }
+
+// Bei kleinem Tempo dauert die Suche länger, das Zeitlimit wächst mit.
+static unsigned long drumSeekTimeoutMs() {
+    return params.home_drum_timeout_ms * 100UL / drumSeekPct();
+}
+
 static void drumSeek() {
     drumLastPos    = stepper.currentPosition();
     drumClearSteps = 0;
     drumParking    = false;
-    stepper.setMaxSpeed(STEPPER_HOME_SPEED);
+    drumTempoSeek();
 }
 
 // Eine Störspitze auf der Leitung zählt nicht: alle Abfragen müssen "gesperrt" melden.
@@ -229,7 +249,7 @@ static void drumParkAtPocket() {
 
 static void drumHalt() {
     stepper.setCurrentPosition(stepper.currentPosition());   // sofort stehen, Zählung behalten
-    stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+    drumTempoNormal();
 }
 
 // =====================================================
@@ -295,7 +315,7 @@ static void enterStep(uint8_t step) {
         // ----- Stuff steps -----
         case STEP_DRUM:
             enableStepper();
-            stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+            drumTempoNormal();
             stepper.move(params.drum_steps_per_pos);
             break;
 
@@ -482,11 +502,11 @@ static void tickStep() {
             if (drumParking) {
                 if (stepper.distanceToGo() != 0) break;
                 stepper.setCurrentPosition(0);
-                stepper.setMaxSpeed(STEPPER_MAX_SPEED);  // zurück auf normal
+                drumTempoNormal();
                 advanceStep();
             } else if (drumMark() == MARK_REACHED) {
                 drumParkAtPocket();
-            } else if (now - stepStartedMs > params.home_drum_timeout_ms || stepper.distanceToGo() == 0) {
+            } else if (now - stepStartedMs > drumSeekTimeoutMs() || stepper.distanceToGo() == 0) {
                 drumHalt();
                 setError("home_drum_timeout");
             }
@@ -517,11 +537,11 @@ static void enterTest(uint8_t step) {
             stepper.move(DRUM_SEEK_MAX_STEPS * 2);   // zwei Marken weit
             break;
         case TEST_REF:
-            stepper.setMaxSpeed(STEPPER_HOME_SPEED);     // Marken zählen durchgehend weiter
+            drumTempoSeek();     // Marken zählen durchgehend weiter
             stepper.move(DRUM_SEEK_MAX_STEPS);
             break;
         case TEST_ADVANCE:
-            stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+            drumTempoNormal();
             stepper.move(params.drum_steps_per_pos);
             break;
         case TEST_FEED:
@@ -529,7 +549,7 @@ static void enterTest(uint8_t step) {
             break;
         case TEST_OFFSET:
             // Jedes Mal aus einer anderen Stellung starten.
-            stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+            drumTempoNormal();
             stepper.move(test.width + (long)test.spacing * (test.refs + 1) / (TEST_REF_REPEATS + 2));
             break;
     }
@@ -573,7 +593,7 @@ static void tickTest() {
                 if (stepper.distanceToGo() != 0) break;
                 drumParking = false;
                 if (currentStep == TEST_MEASURE) { enterTest(TEST_ADVANCE); break; }
-                stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+                drumTempoNormal();
                 currentMode = MODE_IDLE;                // fertig
                 currentStep = 0;
             } else if (mark && currentStep == TEST_MEASURE) {
@@ -582,7 +602,7 @@ static void tickTest() {
             } else if (mark) {
                 test.refs++;
                 if (test.refs < TEST_REF_REPEATS) enterTest(TEST_OFFSET); else drumParkAtPocket();
-            } else if (now - stepStartedMs > params.home_drum_timeout_ms || stepper.distanceToGo() == 0) {
+            } else if (now - stepStartedMs > drumSeekTimeoutMs() || stepper.distanceToGo() == 0) {
                 drumHalt();
                 setError("test_no_mark");
             }
@@ -710,9 +730,7 @@ static void startTest(uint8_t positions, uint16_t feedMs) {
 
 static void doStop() {
     allMotorsOff();
-    stepper.stop();
-    stepper.move(0);
-    stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+    drumHalt();   // sonst startet die nächste Fahrt mit dem Rest-Tempo der abgebrochenen
     knockTargetCycles = 0;
     hopperEnabled = false;
     hopperManualUntil = 0;
@@ -906,7 +924,7 @@ static void handleCommand(String cmd) {
         if (!requireIdle()) return;
         long steps = cmd.substring(8).toInt();
         enableStepper();
-        stepper.setMaxSpeed(STEPPER_MAX_SPEED);
+        drumTempoNormal();
         stepper.move(steps);
         Serial.print(F("ok stepper ")); Serial.println(steps);
         return;
@@ -1004,8 +1022,7 @@ void setup() {
     pinMode(PIN_INIT_PUSH_REAR, INPUT);
     pinMode(PIN_MAGAZIN_SENSOR, INPUT_PULLUP);
 
-    stepper.setMaxSpeed(STEPPER_MAX_SPEED);
-    stepper.setAcceleration(STEPPER_ACCEL);
+    drumTempoNormal();
     stepper.setPinsInverted(STEPPER_DIR_INVERTED, false, false);   // Richtung, Step, Enable
 
     tubeServo.attach(PIN_SERVO);

@@ -10,7 +10,9 @@
 #define SERIAL_BAUD 115200
 #endif
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "0.4.5"   // v0.4.5: Referenzfahrt immer an derselben Kante der Marke, sanft gebremst,
+#define FIRMWARE_VERSION "0.4.6"   // v0.4.6: Tempo der Trommel einstellbar (drum_speed_pct); nach "stop" startet
+                                   //         die nächste Fahrt wieder aus dem Stand
+                                   // v0.4.5: Referenzfahrt immer an derselben Kante der Marke, sanft gebremst,
                                    //         mit Feinversatz (home_drum_offset); Variante für 1/8-Schritt
                                    // v0.4.3: Hülsentest (nur Trommel + Hülsenvorschub)
                                    // v0.4.2: Pause zwischen Presse vor und zurück (Stromspitze am L298N),
@@ -59,6 +61,7 @@ constexpr unsigned long PRESS_REVERSE_PAUSE_MS = 300;
 #endif
 constexpr int   STEPPER_STEPS_PER_REV = 200 * STEPPER_MICROSTEPS;   // Riemen 1:1 zur Trommel
 constexpr int   DRUM_POCKETS          = 8;        // Mulden in der Trommel
+// Werte bei 100 % Tempo (drum_speed_pct)
 constexpr float STEPPER_MAX_SPEED     = 800.0f;   // Schritte/s (Mikroschritte im 1/8-Schritt)
 constexpr float STEPPER_ACCEL         = 1500.0f;
 constexpr float STEPPER_HOME_SPEED    = STEPPER_MICROSTEPS > 1 ? 800.0f : 300.0f;

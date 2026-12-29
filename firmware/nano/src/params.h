@@ -78,6 +78,19 @@ struct ParamsExtra {
 
 extern ParamsExtra paramsExtra;
 
+// Wieder ein eigener Block, damit home_drum_offset beim Flashen erhalten bleibt.
+constexpr int      PARAMS_DRUM_ADDR  = 72;
+constexpr uint16_t PARAMS_DRUM_MAGIC = 0xC5E2;
+static_assert(PARAMS_EXTRA_ADDR + sizeof(ParamsExtra) <= PARAMS_DRUM_ADDR, "EEPROM-Bloecke ueberlappen");
+
+struct ParamsDrum {
+    uint16_t magic;
+    uint8_t  drum_speed_pct;         // Tempo der Trommel, 100 = STEPPER_MAX_SPEED / STEPPER_ACCEL
+    uint8_t  crc;
+};
+
+extern ParamsDrum paramsDrum;
+
 // Beim Boot aufrufen: lädt aus EEPROM oder schreibt Defaults.
 void paramsBegin();
 

@@ -129,6 +129,15 @@ Backend: `POST /test/tubes` (`positions`, `feed_ms`) startet, `GET /test/tubes` 
 - `home_drum_timeout`: Fehler, wenn in 1¼ Umdrehungen oder innerhalb von `home_drum_timeout_ms`
   keine Kante kommt.
 
+### Tempo der Trommel (ab Firmware v0.4.6)
+
+- `set drum_speed_pct <25..150>`: 100 = bisheriges Tempo, 50 = jede Fahrt dauert doppelt so lang.
+  Wirkt ab der nächsten Bewegung, auch im Handbetrieb.
+- Ändert Höchstdrehzahl und Beschleunigung zusammen. Von Mulde zu Mulde (25 Schritte) erreicht
+  der Motor nur knapp 200 Schritte/s, die Höchstdrehzahl allein hätte dort keine Wirkung.
+- Referenzfahrt und Markensuche laufen höchstens mit 100 %. Unter 100 % verlängert sich
+  `home_drum_timeout_ms` im gleichen Verhältnis.
+
 ### Sicherheit
 
 | Befehl | Antwort | Beschreibung |

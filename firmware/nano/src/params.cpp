@@ -8,6 +8,7 @@
 
 Params      params;
 ParamsExtra paramsExtra;
+ParamsDrum  paramsDrum;
 
 enum ParamType : uint8_t { PT_U8, PT_U16 };
 
@@ -22,6 +23,7 @@ struct ParamDesc {
 // Eine Tabelle, eine Wahrheit. Reihenfolge muss nicht mit Struct übereinstimmen.
 static const ParamDesc PARAM_TABLE[] = {
     { "drum_steps_per_pos",    PT_U16, &params.drum_steps_per_pos,              1,   10000 },
+    { "drum_speed_pct",        PT_U8,  &paramsDrum.drum_speed_pct,             25,  150   },
     { "home_drum_offset",      PT_U16, &paramsExtra.home_drum_offset,          0,   200   },
     { "home_drum_timeout_ms",  PT_U16, &params.home_drum_timeout_ms,            100, 60000 },
     { "servo_home",            PT_U8,  &params.servo_home,                      0,   180   },
@@ -44,7 +46,7 @@ static const ParamDesc PARAM_TABLE[] = {
 };
 static const uint8_t PARAM_COUNT = sizeof(PARAM_TABLE) / sizeof(ParamDesc);
 
-// crc ist in beiden Blöcken das letzte Byte und zählt selbst nicht mit.
+// crc ist in allen Blöcken das letzte Byte und zählt selbst nicht mit.
 template <typename T> static uint8_t computeCrc(const T& block) {
     const uint8_t* p = (const uint8_t*)&block;
     uint8_t c = 0;
@@ -86,13 +88,21 @@ void paramsSave() {
     paramsExtra.magic = PARAMS_EXTRA_MAGIC;
     paramsExtra.crc   = computeCrc(paramsExtra);
     EEPROM.put(PARAMS_EXTRA_ADDR, paramsExtra);
+
+    paramsDrum.magic = PARAMS_DRUM_MAGIC;
+    paramsDrum.crc   = computeCrc(paramsDrum);
+    EEPROM.put(PARAMS_DRUM_ADDR, paramsDrum);
 }
 
 void paramsBegin() {
-    // Fehlt der Zusatzblock (erster Start mit dieser Firmware), bleiben die übrigen Werte.
+    // Fehlt ein Zusatzblock (erster Start mit dieser Firmware), bleiben die übrigen Werte.
     EEPROM.get(PARAMS_EXTRA_ADDR, paramsExtra);
     if (paramsExtra.magic != PARAMS_EXTRA_MAGIC || paramsExtra.crc != computeCrc(paramsExtra)) {
         paramsExtra.home_drum_offset = 0;
+    }
+    EEPROM.get(PARAMS_DRUM_ADDR, paramsDrum);
+    if (paramsDrum.magic != PARAMS_DRUM_MAGIC || paramsDrum.crc != computeCrc(paramsDrum)) {
+        paramsDrum.drum_speed_pct = 100;
     }
 
     EEPROM.get(0, params);
