@@ -146,7 +146,9 @@ struct ParamsTab: View {
                 } header: {
                     Label(group.rawValue, systemImage: group.symbol)
                 } footer: {
-                    if group == .drum && store.loaded["home_drum_offset"] != nil {
+                    if group == .drum && store.loaded["drum_speed_pct"] != nil {
+                        Text("Tempo: 50 % dreht halb so schnell. Verliert der Motor Schritte, stell es niedriger. Brummt oder rattert er dabei, hilft oft ein etwas anderer Wert. Die Referenzfahrt wird über 100 % nicht schneller.\n\nFeinversatz: So weit dreht die Trommel nach der Sensormarke noch weiter, bis eine Mulde genau unter dem Schacht steht. Wirkt ab der nächsten Referenzfahrt.")
+                    } else if group == .drum && store.loaded["home_drum_offset"] != nil {
                         Text("Feinversatz: So weit dreht die Trommel nach der Sensormarke noch weiter, bis eine Mulde genau unter dem Schacht steht. Wirkt ab der nächsten Referenzfahrt.")
                     }
                 }

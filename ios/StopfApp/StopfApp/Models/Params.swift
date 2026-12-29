@@ -1,6 +1,6 @@
 //
 //  Params.swift
-//  Spiegelt die 20 EEPROM-Parameter der Nano-Firmware v0.4.5.
+//  Spiegelt die 21 EEPROM-Parameter der Nano-Firmware v0.4.6.
 //
 //  Backend liefert /params als flaches {key: Int}-Dictionary; wir halten es
 //  genauso (Dictionary statt Struct), damit neue Parameter in der Firmware
@@ -55,6 +55,7 @@ enum ParamCatalog {
     static let specs: [ParamSpec] = [
         // Trommel
         .init(key: "drum_steps_per_pos",    label: "Schritte pro Position", group: .drum,   minVal: 1,   maxVal: 10000, unit: "Steps", step: 1),
+        .init(key: "drum_speed_pct",        label: "Tempo",                 group: .drum,   minVal: 25,  maxVal: 150,   unit: "%",     step: 5),
         .init(key: "home_drum_offset",      label: "Feinversatz",           group: .drum,   minVal: 0,   maxVal: 200,   unit: "Steps", step: 1),
         .init(key: "home_drum_timeout_ms",  label: "Home-Timeout",          group: .drum,   minVal: 100, maxVal: 60000, unit: "ms",    step: 100),
         // Servo
