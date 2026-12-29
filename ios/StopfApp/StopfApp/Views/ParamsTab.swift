@@ -139,11 +139,16 @@ struct ParamsTab: View {
             }
             ForEach(ParamCatalog.orderedGroups) { group in
                 Section {
-                    ForEach(ParamCatalog.specs(in: group)) { spec in
+                    // Ältere Nano-Firmware kennt nicht jeden Parameter → weglassen.
+                    ForEach(ParamCatalog.specs(in: group).filter { store.loaded[$0.key] != nil }) { spec in
                         ParamRow(spec: spec, store: store)
                     }
                 } header: {
                     Label(group.rawValue, systemImage: group.symbol)
+                } footer: {
+                    if group == .drum && store.loaded["home_drum_offset"] != nil {
+                        Text("Feinversatz: So weit dreht die Trommel nach der Sensormarke noch weiter, bis eine Mulde genau unter dem Schacht steht. Wirkt ab der nächsten Referenzfahrt.")
+                    }
                 }
             }
         }

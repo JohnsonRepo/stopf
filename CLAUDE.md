@@ -97,7 +97,7 @@ Servo-Tilt-Wand wurde durch die Doppel-Solenoid-Anordnung ersetzt:
 - **Übergang:** ESP-WROOM-32 (3,3V Logik, beachten bei Spannungsteilern!)
 
 ### Motortreiber
-- **A4988** (Schrittmotor): 100µF Elko zwischen VMOT und GND PFLICHT, sonst stirbt der Treiber. Vref auf 0,7-1,0V einstellen vor erstem Anlauf.
+- **A4988** (Schrittmotor): 100µF Elko zwischen VMOT und GND PFLICHT, sonst stirbt der Treiber. Vref auf 0,7-1,0V einstellen vor erstem Anlauf. Vollschritt (MS1-MS3 offen, 25 Schritte pro Position) = `firmware.hex`; 1/8-Schritt (MS1 + MS2 an 5 V, 200 pro Position) = `firmware-achtelschritt.hex`.
 - **L298N Standard-Modul** (großes Board mit Kühlkörper, Schraubklemmen, ENA/ENB): 470µF Elko an 12V-Eingang. ENA/ENB für PWM-Drehzahlsteuerung in beide Richtungen. **Verwendung: Presse + Pusher (DC-Getriebemotoren).**
 - **MOSFETs (3× IRLZ44N o. ä. Logic-Level)**: **Verwendung: 2 Tabak-Solenoide + 1 Hülsenmagazin-Motor**. Pro Kanal: Nano-Pin → 100 Ω → Gate, Source an GND, Drain an Last, Last-andere-Seite an +12 V bzw. +5 V, Flyback-Diode parallel (1N5819 für Solenoide, 1N4148 reicht für 40-mA-Motor). Spannungsabfall < 20 mV, keine Wärme. Ersetzt den ursprünglich geplanten L298N-Mini, der bei Solenoid-Halteströmen überhitzen würde.
 
@@ -183,6 +183,7 @@ GPIO 39 → Magazin-Sensor
 ## Stopfsequenz (Programm-Logik)
 
 1. **Referenzfahrt** — Trommel per Schlitzsensor auf Startposition
+   (ab Firmware v0.4.5: nur vorwärts bis zur vorderen Kante der Marke, dann zwei Mulden + `home_drum_offset` weiter; die Flagge steht danach nicht mehr in der Lichtschranke)
 2. **Tabak dosieren („Knocking")** — ~8× wiederholt: Hubmagnet #1 schlägt seitlich gegen Trog (bricht Brücken), Hubmagnet #2 drückt von oben (beide synchron) → Tabak rieselt in Stopfrohr-Position
 3. **Pressen** — Presse-Motor verdichtet Tabak; Initiator Press signalisiert Endposition
    (danach 300 ms Pause, erst dann Rückfahrt: direktes Umpolen belastet den L298N, seit Firmware v0.4.2)

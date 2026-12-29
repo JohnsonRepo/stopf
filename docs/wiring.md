@@ -508,7 +508,7 @@ Der Schaltabstand Sn (LJ8: 2 mm, LJ12: 4 mm) gilt für **Stahl-Target ≥ 3× Sn
        Nano D2 ─► │ STEP                │
        Nano D3 ─► │ DIR                 │
        Nano D4 ─► │ EN  (LOW = aktiv)   │
-                  │ MS1/MS2/MS3 ► offen │  ← Vollschritt; ggf. überbrücken für 1/8 oder 1/16
+                  │ MS1/MS2/MS3 ► offen │  ← Vollschritt; 1/8-Schritt siehe unten
                   │ RESET ─┐            │
                   │ SLEEP ─┤  verbinden │  ← per Kabelbrücke beide HIGH
                   │        └─ V_DD 5 V  │
@@ -523,6 +523,19 @@ Der Schaltabstand Sn (LJ8: 2 mm, LJ12: 4 mm) gilt für **Stahl-Target ≥ 3× Sn
                         │
                        GND
 ```
+
+### 1/8-Schritt für die Trommel (optional, ab Firmware v0.4.5)
+
+- **MS1 und MS2 an 5 V**, MS3 bleibt offen. Nur stromlos umbauen.
+- Eine Umdrehung sind dann 1600 Schritte, eine der 8 Mulden 200: Parameter
+  „Schritte pro Position“ auf **200**.
+- Der „Feinversatz“ zählt ebenfalls in Schritten: beim Umbau mal 8 nehmen.
+- Brücken und Firmware gehören zusammen: `firmware-achtelschritt.hex` **nur mit** Brücken,
+  `firmware.hex` **nur ohne**. Die App flasht immer `firmware.hex`; die andere Datei geht über
+  `bash ~/stopf/backend/pi/scripts/flash-nano.sh ~/stopf/firmware/nano/firmware-achtelschritt.hex`.
+- Im Vollschritt (alle drei offen) sind es 200 Schritte je Umdrehung und **25** pro Position.
+- TMC2208/TMC2209 statt A4988: dreht andersherum (`STEPPER_DIR_INVERTED` umstellen), Vref neu
+  einstellen und die MS-Belegung des Moduls prüfen.
 
 ### ★ Beide GND-Pins extern anschließen (kritisch!) ★
 

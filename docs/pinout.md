@@ -98,7 +98,8 @@ Quelle der Pin-Nummern: [`firmware/nano/src/pins.h`](../firmware/nano/src/pins.h
 | EN | Nano D4 | LOW = aktiv |
 | RESET | mit SLEEP brücken | beide HIGH = Treiber an |
 | SLEEP | mit RESET brücken | |
-| MS1/MS2/MS3 | offen lassen | Vollschritt; für Microstepping nach Bedarf |
+| MS1/MS2/MS3 | offen lassen | Vollschritt (`firmware.hex`): 200 Schritte je Umdrehung |
+| MS1 + MS2 | optional an 5 V, MS3 offen | 1/8-Schritt, nur mit `firmware-achtelschritt.hex` |
 | 1A / 1B | NEMA 17 Spule A | (meist schwarz/grün) |
 | 2A / 2B | NEMA 17 Spule B | (meist rot/blau) |
 | **Vref-Poti** | mit Multimeter messen | **0,7 ... 1,0 V** vor erstem Anlauf |

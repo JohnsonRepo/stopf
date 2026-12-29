@@ -98,7 +98,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Stopfmaschine API",
     description="Steuerung der Zigarettenstopfmaschine — gespiegelt zu Nano-Firmware v0.3.0",
-    version="0.3.2",
+    version="0.3.3",
     lifespan=lifespan,
 )
 

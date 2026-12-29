@@ -27,17 +27,24 @@ struct TubeTestResult: Codable, Equatable {
     }
 
     static let refRepeats = 5
-    /// ±1 Schritt ist die Ablesegenauigkeit der Lichtschranke.
-    static let tolerance = 1
+    /// Erlaubt sind ±0,4 mm am Trommelrand (1/400 Umdrehung, eine Marke je Umdrehung):
+    /// 4 Schritte im 1/8-Schritt, im Vollschritt mindestens der eine Schritt Ablesegenauigkeit.
+    var tolerance: Int { max(1, spacing / 400) }
 
     var isFinished: Bool { running == 0 && positions > 0 && done == positions && refs == Self.refRepeats }
     var worst: Int { max(-devMin, devMax) }
+
+    /// Eine Umdrehung hat immer ein Vielfaches von 200 Schritten (200 im Vollschritt, 1600 im
+    /// 1/8-Schritt). Sonst verliert der Motor in jeder Umdrehung gleich viele Schritte, und
+    /// die Marken lägen trotzdem im selben Raster.
+    var expectedSpacing: Int { max(200, (spacing + 100) / 200 * 200) }
+    var spacingOff: Bool { abs(spacing - expectedSpacing) > tolerance }
 
     enum Verdict { case good, bad, incomplete }
 
     var verdict: Verdict {
         guard isFinished else { return .incomplete }
-        return missed == 0 && worst <= Self.tolerance ? .good : .bad
+        return missed == 0 && worst <= tolerance && !spacingOff ? .good : .bad
     }
 
     var summary: String {
@@ -48,6 +55,8 @@ struct TubeTestResult: Codable, Equatable {
             return "Referenz stimmt: alle \(marks) Marken im Raster."
         case .bad where missed > 0:
             return "Die Lichtschranke hat \(missed)-mal nicht ausgelöst."
+        case .bad where worst <= tolerance:
+            return "\(spacing) statt \(expectedSpacing) Schritte je Umdrehung: Der Motor verliert Schritte."
         case .bad:
             return "Referenz schwankt um bis zu \(worst) Schritte."
         }
